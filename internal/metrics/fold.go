@@ -72,6 +72,13 @@ type State struct {
 	pendingAttr []attrPending
 	commands    map[string]int
 
+	// v4 (drv-067): context growth attributed to tool-call classes.
+	ctxByClass   map[Class]int
+	charsByClass map[Class]int
+	growth       int // total main-context growth measured
+	unattributed int // growth not attributed to any tool result
+	readUnfiled  int // read-class tokens whose call read no in-repo file
+
 	rereadsCross, rereadsSame, rangedReads int
 }
 
@@ -103,21 +110,23 @@ type greenSnap struct {
 // NewState returns an empty fold.
 func NewState() *State {
 	return &State{
-		byClass:     map[Class]int{},
-		pending:     map[string]pendingCall{},
-		seenQueries: map[string]bool{},
-		readFiles:   map[string]int{},
-		editFiles:   map[string]bool{},
-		docsRead:    map[string]bool{},
-		firstDocAt:  -1,
-		firstEditTo: map[string]*editSnap{},
-		errs:        map[ErrKind]int{},
-		seenMsg:     map[string]bool{},
-		models:      map[string]int{},
-		sessIdx:     map[string]int{},
-		cur:         -1,
-		files:       map[string]*fileAcc{},
-		commands:    map[string]int{},
+		byClass:      map[Class]int{},
+		pending:      map[string]pendingCall{},
+		seenQueries:  map[string]bool{},
+		readFiles:    map[string]int{},
+		editFiles:    map[string]bool{},
+		docsRead:     map[string]bool{},
+		firstDocAt:   -1,
+		firstEditTo:  map[string]*editSnap{},
+		errs:         map[ErrKind]int{},
+		seenMsg:      map[string]bool{},
+		models:       map[string]int{},
+		sessIdx:      map[string]int{},
+		cur:          -1,
+		files:        map[string]*fileAcc{},
+		commands:     map[string]int{},
+		ctxByClass:   map[Class]int{},
+		charsByClass: map[Class]int{},
 	}
 }
 
@@ -276,8 +285,12 @@ func (s *State) onResult(ev agent.Event) {
 	// A failed Bash call may still have run its earlier segments, so it counts unless
 	// it never ran (permission denial) or could not find its command or file.
 	touched := !failed || (pc.bash && kind != ErrPermission && kind != ErrEnvDiscovery)
+	var files []string
 	if touched {
-		s.commitTouches(pc, len(ev.Tool.Result))
+		files = s.commitTouches(pc, len(ev.Tool.Result))
+	}
+	if pc.main {
+		s.onResultContext(pc.call.ContextClass(), len(ev.Tool.Result), files)
 	}
 	switch pc.class {
 	case ClassTest:
@@ -293,20 +306,23 @@ func (s *State) onResult(ev agent.Event) {
 	}
 }
 
-// commitTouches records the files a completed call read and edited.
-func (s *State) commitTouches(pc pendingCall, resultChars int) {
+// commitTouches records the files a completed call read and edited. It returns the
+// in-repo files a read-class call read, which share its result's context tokens.
+func (s *State) commitTouches(pc pendingCall, resultChars int) []string {
 	reads := 0
 	for _, p := range pc.call.Reads {
 		if _, ok := s.rel(p); ok {
 			reads++
 		}
 	}
+	var readRels []string
 	for _, p := range pc.call.Reads {
 		rel, ok := s.rel(p)
 		if !ok {
 			continue
 		}
-		s.onRead(rel, pc.call.Range, resultChars/reads, pc.main)
+		readRels = append(readRels, rel)
+		s.onRead(rel, pc.call.Range, resultChars/reads)
 		if s.readFiles[rel] == 0 {
 			s.readOrder = append(s.readOrder, rel)
 		}
@@ -337,6 +353,10 @@ func (s *State) commitTouches(pc pendingCall, resultChars int) {
 			s.firstEditTo[rel] = pc.snap
 		}
 	}
+	if pc.class != ClassRead {
+		return nil
+	}
+	return readRels
 }
 
 // rel turns a path as the agent wrote it into a repo-relative one. Paths under the
@@ -420,6 +440,14 @@ func (s *State) Finalize(diff Diff) Transcript {
 	for c, n := range s.byClass {
 		t.CallsByClass[string(c)] = n
 	}
+	t.ContextTokensByClass, t.ResultCharsByClass = map[string]int{}, map[string]int{}
+	for c, n := range s.ctxByClass {
+		t.ContextTokensByClass[string(c)] = n
+	}
+	for c, n := range s.charsByClass {
+		t.ResultCharsByClass[string(c)] = n
+	}
+	t.ContextTokensUnattributed, t.ContextGrowthTokens, t.ReadContextTokensUnfiled = s.unattributed, s.growth, s.readUnfiled
 	t.Sessions, t.ContextFloor = s.sessionsOut(diff)
 	t.SessionCount, t.Segments, t.Compactions = len(s.sessions), s.segments, s.compactions
 	t.RereadsCrossSession, t.RereadsSameRange, t.RangedReads = s.rereadsCross, s.rereadsSame, s.rangedReads

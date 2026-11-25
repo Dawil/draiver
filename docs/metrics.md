@@ -111,7 +111,7 @@ land in the right cohort. The other filters (`--since`, `--include-running`) sel
 cohorts split what they selected. Model groups still apply inside each cohort: compare
 like with like.
 
-## Metric definitions (`metrics_version: 3`)
+## Metric definitions (`metrics_version: 4`)
 
 v1 was the first release. v2 (drv-054 review #19) added sessions, active time, context
 figures, compactions, the reread split, invention detection, structural round-trip
@@ -119,7 +119,9 @@ signals and the `--by` views. It also fixed base inference for main-merged-into-
 counted cobra `unknown command` output as env discovery, and dropped `cost_usd`. v3
 (drv-057) follows `cd` when resolving Bash paths (see [Paths](#paths)), so scratch work in
 `/tmp` no longer shows up as phantom repo files in reads, edits, `transient_files` and
-`reverted_edits`. v2 rows read as `stale`; `--compute` refreshes them.
+`reverted_edits`. v4 (drv-067) attributes context tokens to tool-call classes (see
+[Context by class](#context-by-class)) and changes per-file `context_tokens` to the same
+attribution. Rows under an older version read as `stale`; `--compute` refreshes them.
 
 Every transcript metric is an incremental fold over normalized `agent.Event`s
 (`internal/metrics`: `State`, `Step`, `Finalize`). Claude's wire format is never parsed
@@ -136,6 +138,17 @@ Bash that writes files (`sed -i`, `>`/`>>` redirects, `tee`, heredocs, interpret
 scripts that open files for writing) contributes **edits** independently of its class,
 because real agents edit mostly through Bash. Task/Agent calls are `subagent` and count as
 exploration.
+
+The token maps (below) add one more class, `draiver`: the agent's own `draiver …`
+protocol commands (`brief`, `log`, `recall`, `test`, `review`, `messages`, `status`,
+`park`, `escalate`, …). It is a **context class only**. `calls_by_class` and every other
+metric keep the call's ordinary class, so `draiver test` is still a `test` call and
+still counts for `tries_to_first_successful_test`, `test_failures` and
+`tokens_to_first_green_test`, while its output's tokens are reported under `draiver`.
+A Bash call is `draiver` when the segment that decided its class runs `draiver`
+(`draiver test --detach && draiver park X` is `draiver`; `go test ./... && draiver test
+--log` is `test`), or when its class is `other` and any segment runs `draiver`
+(`draiver brief; draiver recall X | grep y`).
 
 ### Paths
 
@@ -186,6 +199,35 @@ requests (`ParentToolID` set) are excluded.
 | `context_auto_stops` | Log escalations tagged `context-auto-stop`. | Sessions that ran out of context. The strongest "too much to read" signal. |
 | `context_floor` | `start_context` of the first session. | Fixed cost of the brief, the system prompt and AGENTS.md before any work. |
 | `compactions` | Within a session, a request whose prompt is ≥ 10,000 tokens smaller than the previous one **and** under half of it (`CompactionMinDrop`, `CompactionRatio`). | The harness compacted the history. |
+
+### Context by class
+
+Which kinds of tool call filled the main context. Each main-context request's prompt
+size is compared with the previous request **in the same session**. The growth is split
+across the tool results that arrived in between, in proportion to their characters (the
+last result takes the rounding remainder), and each result's share is added to its
+call's context class. This is the attribution `--by file` uses, extended to every tool
+result.
+
+| Metric | Definition |
+|---|---|
+| `context_growth_tokens` | Total main-context growth: for each main request, its prompt minus the session's previous request's prompt, when positive; a session's first request counts in full (the floor). A drop (compaction) adds nothing. |
+| `context_tokens_by_class` | Growth attributed to results, per context class (`read`, `search`, `edit`, `build`, `test`, `vcs`, `subagent`, `draiver`, `other`). A class appears once the attempt has a result of it, even with 0 tokens. |
+| `result_chars_by_class` | Characters of those results, per class, to check the attribution against. |
+| `context_tokens_unattributed` | Growth no tool result explains: each session's first request (the prompt floor: system prompt, brief, AGENTS.md), the first request after a resume, and any growth with no result in between (assistant text, a human message). |
+| `read_context_tokens_unfiled` | The part of `read` whose call read no in-repo file (`cat /tmp/x`, a failed Read). |
+
+The class values plus `context_tokens_unattributed` sum to `context_growth_tokens`
+exactly, so shares sum to 100% and nothing is dropped silently. And `read` equals the sum
+of the attempt's `files[].context_tokens` plus `read_context_tokens_unfiled`: a
+read-class result's share is split evenly over the in-repo files it read (remainder to
+the last), so per-file and per-class totals are the same numbers.
+
+Only results in the main conversation count. A subagent's own tool results never enter the
+main context. The `Task`/`Agent` call's final answer does, under `subagent`. Assistant
+text and tool inputs written in the same delta as results are folded into those results'
+shares by the proportional rule. Separating them would need per-message output tokens,
+which the stream does not report reliably.
 
 ### Exploration and context
 
@@ -243,7 +285,7 @@ file is one call, but it can cost 15k tokens. Per file:
 
 | Field | Definition |
 |---|---|
-| `context_tokens` | Main-context growth attributed to the file's read results. Each request's prompt-token delta over the previous request is split across the read results that arrived in between, in proportion to their characters. |
+| `context_tokens` | Main-context growth attributed to the file's read results: each request's prompt-token delta is split across **every** tool result that arrived in between, by characters ([Context by class](#context-by-class)), and a read-class call's share is split evenly over the in-repo files it read. Only read-class calls count: `cat a > b` (an edit) or `cat a; grep x` (a search) do not put `a` in context. |
 | `result_chars` | Total characters of the file's read results. |
 | `attempts`, `reads`, `whole_reads` | Attempts that read it; reads; reads without a range. |
 | `unused_in` | Attempts that read it but neither edited it nor shipped it. |
@@ -266,7 +308,7 @@ agent rediscovers, which a script or an AGENTS.md line could replace.
 {
   "target": {"ticket": "drv-901", "attempt": "0001"},
   "mode": "compute",
-  "metrics_version": 3,
+  "metrics_version": 4,
   "row": { ...Row }
 }
 ```
@@ -276,7 +318,7 @@ agent rediscovers, which a script or an AGENTS.md line could replace.
 ```json
 {
   "target": {"toplevel": "/src/widget", "repo_id": "github.com/acme/widget"},
-  "mode": "stored", "metrics_version": 3,
+  "mode": "stored", "metrics_version": 4,
   "filters": {"since": "...", "sort": "...", "limit": 5, "split_at": "...", "include_running": false},
   "total": 12, "excluded_running": 1,
   "aggregate": {
@@ -312,11 +354,31 @@ the tables above (with `prefix_basis`, `final_diff` and `transcript`, plus `file
 `missing`. A `stale` row keeps its older values. `total` counts rows before `--limit`.
 Aggregates are grouped by model because model changes swamp codebase changes.
 
+Each group also carries `context_share_by_class`, keyed by context class plus
+`unattributed`, over the group's attempts that measured context growth:
+
+```json
+"context_share_by_class": {
+  "draiver":      {"n": 3, "median_share": 0.0976, "p90_share": 0.2128,
+                   "context_tokens": 9000, "result_chars": 9000, "share_of_total": 0.1395},
+  "unattributed": {"n": 3, "median_share": 0.5122, "p90_share": 0.5122,
+                   "context_tokens": 31500, "result_chars": 0, "share_of_total": 0.4884}
+}
+```
+
+`median_share` and `p90_share` (nearest-rank) are the distribution of the class's
+fraction of each attempt's `context_growth_tokens`. An attempt with no result of the
+class counts as 0. `context_tokens` and `result_chars` are summed, and `share_of_total` is
+`context_tokens` over the group's summed growth. A class no attempt in the group touched is
+omitted. The human `--codebase` view prints it under each model as "context share by
+class". With `--split-at`, each cohort's groups carry their own, so
+`draiver metrics --codebase . --split-at C --json` gives before/after shares per class.
+
 `--by file|command --json`:
 
 ```json
 {
-  "target": {...}, "mode": "stored", "metrics_version": 3, "by": "file",
+  "target": {...}, "mode": "stored", "metrics_version": 4, "by": "file",
   "filters": {...}, "attempts": 12, "with_metrics": 11, "excluded_stale": 1,
   "files": [{"path": "internal/web/web.go", "attempts": 5, "reads": 44, "whole_reads": 1,
              "result_chars": 181402, "context_tokens": 93547, "unused_in": 0,

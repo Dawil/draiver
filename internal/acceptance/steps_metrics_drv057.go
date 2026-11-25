@@ -30,7 +30,7 @@ func init() {
 		"drv-910 counts no file written or read under /tmp after a cd":             m57ThenNoScratch,
 		"drv-910 resolves `cd src && cat > a.md` to the shipped src/a.md":          m57ThenShipped,
 		"drv-910's only transient file is the throwaway notes.md at the repo root": m57ThenTransient,
-		"the row is computed under metrics_version 3":                              m57ThenVersion(metrics.SourceComputed, 3),
+		"the row is computed under the current metrics_version":                    m57ThenVersion(metrics.SourceComputed, metrics.Version),
 		"drv-910's stored record is rewritten as metrics_version 2":                m57GivenV2,
 		"the row reads as stale": m57ThenVersion(metrics.SourceStale, 2),
 		"the before cohort is drv-910 and the after cohort is drv-911 and drv-912":           m57ThenCohorts,
@@ -259,7 +259,7 @@ func m57ThenVersion(src metrics.Source, version int) StepFunc {
 			return err
 		}
 		return m54Check(sr, "version", map[string]any{"source": r.Source, "metrics_version": r.MetricsVersion, "current_version": metrics.Version},
-			map[string]any{"source": src, "metrics_version": version, "current_version": 3})
+			map[string]any{"source": src, "metrics_version": version, "current_version": metrics.Version})
 	}
 }
 
@@ -279,7 +279,7 @@ func m57GivenV2(w *World, sr *StepRun) error {
 	}
 	rec["metrics_version"] = 2
 	b, _ = json.MarshalIndent(rec, "", "  ")
-	attachText(sr, "metrics-json-v2", fmt.Sprintf("%s: metrics_version 3 → 2", p))
+	attachText(sr, "metrics-json-v2", fmt.Sprintf("%s: metrics_version %d → 2", p, metrics.Version))
 	return os.WriteFile(p, b, 0o644)
 }
 

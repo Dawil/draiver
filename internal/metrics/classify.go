@@ -22,7 +22,16 @@ const (
 	ClassVCS      Class = "vcs"
 	ClassSubagent Class = "subagent"
 	ClassOther    Class = "other"
+	// ClassDraiver is the agent's own `draiver …` protocol commands (brief, log,
+	// recall, test, review, …). It is a context class only (drv-067): it splits
+	// protocol overhead out of the token maps, while calls_by_class and every test
+	// metric keep the call's ordinary class, so `draiver test` is still a test run.
+	ClassDraiver Class = "draiver"
 )
+
+// ContextClasses is every class a tool result's context tokens can be attributed to,
+// in display order.
+var ContextClasses = []Class{ClassRead, ClassSearch, ClassEdit, ClassBuild, ClassTest, ClassVCS, ClassSubagent, ClassDraiver, ClassOther}
 
 // Call is a classified tool call: its class, the file paths it reads and the ones
 // it edits (as written; the fold relativizes them), and a normalized key
@@ -40,6 +49,18 @@ type Call struct {
 	// Range names the slice of Reads a ranged read took (Read offset/limit, `sed -n`,
 	// `head`, `tail`, `awk`); "" is a whole-file read.
 	Range string
+	// Draiver is set when the command that decided Class is a `draiver …` command
+	// (or, for an `other` call, when any segment runs draiver).
+	Draiver bool
+}
+
+// ContextClass is the class the call's result is attributed to in the per-class
+// token maps: ClassDraiver for a draiver protocol command, else Class.
+func (c Call) ContextClass() Class {
+	if c.Draiver {
+		return ClassDraiver
+	}
+	return c.Class
 }
 
 // toolClasses maps non-Bash tool names to their class. Tools not listed are other.
@@ -246,6 +267,7 @@ func ClassifyBash(cmd string) Call {
 			heredocDirs = append(heredocDirs, wd)
 		}
 		c := classifySegment(seg)
+		isDraiver := commandWord(seg) == "draiver"
 		best.Reads = append(best.Reads, wd.resolve(c.Reads)...)
 		best.Edits = append(best.Edits, wd.resolve(c.Edits)...)
 		if c.Range != "" && best.Range == "" {
@@ -254,6 +276,9 @@ func ClassifyBash(cmd string) Call {
 		if classPriority[c.Class] > classPriority[best.Class] {
 			best.Class = c.Class
 			best.Query = c.Query
+			best.Draiver = isDraiver
+		} else if best.Class == ClassOther && isDraiver {
+			best.Draiver = true // `draiver brief; draiver log …`: other, but protocol
 		}
 	}
 	for i, h := range bodies {
@@ -267,7 +292,7 @@ func ClassifyBash(cmd string) Call {
 		if edits := hwd.resolve(scriptWrites(h.body)); len(edits) > 0 {
 			best.Edits = append(best.Edits, edits...)
 			if classPriority[ClassEdit] > classPriority[best.Class] {
-				best.Class, best.Query = ClassEdit, ""
+				best.Class, best.Query, best.Draiver = ClassEdit, "", false
 			}
 		}
 	}

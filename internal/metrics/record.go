@@ -31,7 +31,12 @@ import (
 // v3 (drv-057): a `cd` earlier in a Bash command moves where its relative paths
 // resolve, and paths that resolve outside the worktree are dropped — no more phantom
 // repo files (transient_files, reverted_edits, reads) from scratch work in /tmp.
-var Version = 3
+//
+// v4 (drv-067): context tokens attributed to tool-call classes (context_tokens_by_class,
+// result_chars_by_class, the unattributed bucket, a `draiver` context class). Per-file
+// context_tokens now share each delta with every tool result, not only reads, and come
+// from read-class calls only.
+var Version = 4
 
 // Source says where a row's metric values came from.
 type Source string
@@ -48,6 +53,20 @@ const (
 type Transcript struct {
 	ToolCalls    int            `json:"tool_calls"`
 	CallsByClass map[string]int `json:"calls_by_class"`
+
+	// Context attribution by class (drv-067). Each main-context request's growth over
+	// the session's previous request is split across the tool results that arrived in
+	// between, by characters, and summed by the call's context class (ContextClass:
+	// calls_by_class's classes plus `draiver`). ContextGrowthTokens is the total growth
+	// measured; ContextTokensUnattributed is the part no result explains (the prompt
+	// floor, deltas with no result). The class values plus unattributed sum to the
+	// growth. ReadContextTokensUnfiled is the part of `read` whose call read no in-repo
+	// file, so read = Σ files[].context_tokens + unfiled.
+	ContextTokensByClass      map[string]int `json:"context_tokens_by_class"`
+	ResultCharsByClass        map[string]int `json:"result_chars_by_class"`
+	ContextTokensUnattributed int            `json:"context_tokens_unattributed"`
+	ContextGrowthTokens       int            `json:"context_growth_tokens"`
+	ReadContextTokensUnfiled  int            `json:"read_context_tokens_unfiled"`
 
 	WallTimeSeconds   *float64 `json:"wall_time_s"`
 	ActiveTimeSeconds *float64 `json:"active_time_s"`

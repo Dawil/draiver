@@ -30,6 +30,7 @@ type sessAcc struct {
 	segments     int
 	calls        int
 	startCtx     int // -1 until the first main-context request
+	lastCtx      int // the latest main-context request's prompt size (0 before any)
 	peakCtx      int
 	firstEditTo  map[string]*editSnap
 	firstEditAny *editSnap
@@ -41,9 +42,11 @@ type fileAcc struct {
 	ranges map[int]map[string]bool
 }
 
+// attrPending is one main-context tool result awaiting the next request's growth.
 type attrPending struct {
-	path  string
+	class Class
 	chars int
+	files []string // in-repo files of a read-class call
 }
 
 // session returns the current session, opening an implicit one when events arrive
@@ -105,8 +108,7 @@ func (s *State) touchTime(ts time.Time) {
 }
 
 // onMainContext folds one main-context request's prompt size: session start/peak,
-// compactions, and attribution of the growth since the previous request to the read
-// results that arrived in between.
+// compactions, and attribution of the growth since the previous request (drv-067).
 func (s *State) onMainContext(ctx int) {
 	ss := s.session()
 	prev := s.ctx
@@ -119,33 +121,79 @@ func (s *State) onMainContext(ctx int) {
 	if prev > 0 && prev-ctx >= CompactionMinDrop && float64(ctx) < CompactionRatio*float64(prev) {
 		s.compactions++
 	}
-	if prev > 0 && ctx > prev && len(s.pendingAttr) > 0 {
-		delta, total := ctx-prev, 0
-		for _, a := range s.pendingAttr {
-			total += a.chars
-		}
-		given := 0
-		for i, a := range s.pendingAttr {
-			share := 0
-			switch {
-			case i == len(s.pendingAttr)-1:
-				share = delta - given
-			case total > 0:
-				share = delta * a.chars / total
-			default:
-				share = delta / len(s.pendingAttr)
-			}
-			given += share
-			s.files[a.path].ctxTokens += share
-		}
+	growth := 0
+	if ctx > ss.lastCtx {
+		growth = ctx - ss.lastCtx
 	}
-	s.pendingAttr = nil
+	s.attribute(growth, ss.lastCtx == 0)
+	ss.lastCtx = ctx
 	s.ctx = ctx
 }
 
+// attribute splits one request's context growth across the main-context tool results
+// that arrived since the previous request, in proportion to their characters (the last
+// result takes the rounding remainder). Each result's share goes to its context class;
+// a read-class result's share is further split evenly over the in-repo files it read
+// (remainder to the last), or counted as read_context_tokens_unfiled when it read none.
+// Growth with no result in between, and a session's first request (the prompt floor),
+// is unattributed. Results are consumed either way: a delta is attributed once.
+func (s *State) attribute(growth int, floor bool) {
+	pending := s.pendingAttr
+	s.pendingAttr = nil
+	s.growth += growth
+	if growth == 0 {
+		return
+	}
+	if floor || len(pending) == 0 {
+		s.unattributed += growth
+		return
+	}
+	total := 0
+	for _, a := range pending {
+		total += a.chars
+	}
+	given := 0
+	for i, a := range pending {
+		share := 0
+		switch {
+		case i == len(pending)-1:
+			share = growth - given
+		case total > 0:
+			share = growth * a.chars / total
+		default:
+			share = growth / len(pending)
+		}
+		given += share
+		s.ctxByClass[a.class] += share
+		if len(a.files) == 0 {
+			if a.class == ClassRead {
+				s.readUnfiled += share
+			}
+			continue
+		}
+		per := 0
+		for j, f := range a.files {
+			if j == len(a.files)-1 {
+				per = share - per*(len(a.files)-1)
+			} else {
+				per = share / len(a.files)
+			}
+			s.files[f].ctxTokens += per
+		}
+	}
+}
+
+// onResultContext queues one main-context tool result for attribution by the next
+// request. files are the in-repo files a read-class call read; nil otherwise.
+func (s *State) onResultContext(class Class, chars int, files []string) {
+	s.charsByClass[class] += chars
+	s.ctxByClass[class] += 0 // present, even if no later request attributes to it
+	s.pendingAttr = append(s.pendingAttr, attrPending{class: class, chars: chars, files: files})
+}
+
 // onRead folds one completed read of rel: the per-file footprint and the reread split.
-// main is false for a subagent's read, whose result never enters the main context.
-func (s *State) onRead(rel, rng string, chars int, main bool) {
+// Its context tokens come from attribute.
+func (s *State) onRead(rel, rng string, chars int) {
 	f := s.files[rel]
 	if f == nil {
 		f = &fileAcc{ranges: map[int]map[string]bool{}}
@@ -172,9 +220,6 @@ func (s *State) onRead(rel, rng string, chars int, main bool) {
 		f.ranges[s.cur] = cur
 	}
 	cur[rng] = true
-	if main {
-		s.pendingAttr = append(s.pendingAttr, attrPending{path: rel, chars: chars})
-	}
 }
 
 var (
@@ -185,8 +230,8 @@ var (
 	fdDupRe = regexp.MustCompile(`\s*\d*>&\d+`)
 	// outputFilterRe is a trailing `| head|tail [-n] [-]N` that only trims output.
 	outputFilterRe = regexp.MustCompile(`\s*\|\s*(head|tail)(\s+-n)?(\s+-?\d+)?\s*$`)
-	ticketIDRe = regexp.MustCompile(`(?i)\b[a-z][a-z]*-\d+\b`)
-	digitsRe   = regexp.MustCompile(`\d+`)
+	ticketIDRe     = regexp.MustCompile(`(?i)\b[a-z][a-z]*-\d+\b`)
+	digitsRe       = regexp.MustCompile(`\d+`)
 )
 
 // NormCommand normalizes a Bash command or search for cross-attempt recurrence: the
