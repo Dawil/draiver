@@ -553,6 +553,23 @@ func renderAttempt(w io.Writer, r metrics.Row) {
 	kv("final_diff", m.FinalDiff)
 	kv("diff_files / diff_lines", intOr(m.DiffFiles)+" / "+intOr(m.DiffLines))
 
+	section("context by class")
+	kv("context_growth_tokens", fmt.Sprint(m.ContextGrowthTokens))
+	for _, k := range metrics.ShareKeys() {
+		tok, chars := m.ContextTokensUnattributed, ""
+		if k != metrics.Unattributed {
+			n, ok := m.ContextTokensByClass[k]
+			if !ok {
+				continue
+			}
+			tok, chars = n, fmt.Sprintf(", %d result chars", m.ResultCharsByClass[k])
+		}
+		kv(k, fmt.Sprintf("%d tokens (%s)%s", tok, pct(tok, m.ContextGrowthTokens), chars))
+	}
+	if m.ReadContextTokensUnfiled > 0 {
+		kv("read_context_tokens_unfiled", fmt.Sprint(m.ReadContextTokensUnfiled))
+	}
+
 	section("exploration & context")
 	kv("prefix_basis", m.PrefixBasis)
 	kv("exploration_prefix_calls", fmt.Sprint(m.ExplorationPrefixCalls))
@@ -690,7 +707,38 @@ func renderGroups(w io.Writer, groups []metrics.Group) {
 			}
 		}
 		tw.Flush()
+		renderShares(w, g.ContextShares)
 	}
+}
+
+// renderShares prints a group's context share by class (drv-067).
+func renderShares(w io.Writer, shares map[string]metrics.ShareStat) {
+	if len(shares) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "  context share by class (per attempt; totals summed):")
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "    CLASS\tN\tMEDIAN_SHARE\tP90_SHARE\tCONTEXT_TOKENS\tSHARE_OF_TOTAL\tRESULT_CHARS")
+	for _, k := range metrics.ShareKeys() {
+		s, ok := shares[k]
+		if !ok {
+			continue
+		}
+		chars := fmt.Sprint(s.ResultChars)
+		if k == metrics.Unattributed {
+			chars = "-"
+		}
+		fmt.Fprintf(tw, "    %s\t%d\t%.1f%%\t%.1f%%\t%d\t%.1f%%\t%s\n", k, s.N, 100*s.MedianShare, 100*s.P90Share, s.ContextTokens, 100*s.ShareOfTotal, chars)
+	}
+	tw.Flush()
+}
+
+// pct formats n as a percentage of total.
+func pct(n, total int) string {
+	if total == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("%.1f%%", 100*float64(n)/float64(total))
 }
 
 func partialNote(r metrics.Row) string {

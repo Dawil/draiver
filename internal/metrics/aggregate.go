@@ -46,6 +46,8 @@ var NumericMetrics = []Numeric{
 	{"context_auto_stops", onM(func(v *Values) *float64 { return fi(v.ContextAutoStops) })},
 	{"context_floor", onM(func(v *Values) *float64 { return fp(v.ContextFloor) })},
 	{"compactions", onM(func(v *Values) *float64 { return fi(v.Compactions) })},
+	{"context_growth_tokens", onM(func(v *Values) *float64 { return fi(v.ContextGrowthTokens) })},
+	{"context_tokens_unattributed", onM(func(v *Values) *float64 { return fi(v.ContextTokensUnattributed) })},
 	{"tool_calls", onM(func(v *Values) *float64 { return fi(v.ToolCalls) })},
 	{"review_round_trips", onM(func(v *Values) *float64 { return fi(v.ReviewRoundTrips) })},
 	{"escalations", onM(func(v *Values) *float64 { return fi(v.Escalations) })},
@@ -124,6 +126,74 @@ type Group struct {
 	WithMetrics int             `json:"with_metrics"`
 	Outcomes    map[string]int  `json:"outcomes"`
 	Metrics     map[string]Stat `json:"metrics"`
+	// ContextShares is, per context class plus `unattributed`, the distribution of
+	// that class's share of each attempt's context growth, and the summed tokens
+	// (drv-067). Absent when no attempt in the group measured any growth.
+	ContextShares map[string]ShareStat `json:"context_share_by_class,omitempty"`
+}
+
+// Unattributed is the context_share_by_class key for growth no tool result explains.
+const Unattributed = "unattributed"
+
+// ShareStat summarizes one context class over a group of attempts. N counts the
+// attempts with measured context growth; an attempt with no result of the class
+// contributes a share of 0. MedianShare and P90Share are fractions (0..1, nearest-rank
+// p90). ContextTokens and ResultChars are summed over the group, and ShareOfTotal is
+// ContextTokens over the group's summed growth.
+type ShareStat struct {
+	N             int     `json:"n"`
+	MedianShare   float64 `json:"median_share"`
+	P90Share      float64 `json:"p90_share"`
+	ContextTokens int     `json:"context_tokens"`
+	ResultChars   int     `json:"result_chars"`
+	ShareOfTotal  float64 `json:"share_of_total"`
+}
+
+// ShareKeys is the display order of context_share_by_class keys.
+func ShareKeys() []string {
+	out := make([]string, 0, len(ContextClasses)+1)
+	for _, c := range ContextClasses {
+		out = append(out, string(c))
+	}
+	return append(out, Unattributed)
+}
+
+// ContextShares computes context_share_by_class over rows. Only rows that measured
+// context growth take part; nil when none did.
+func ContextShares(rows []Row) map[string]ShareStat {
+	var with []*Values
+	total := 0
+	for _, r := range rows {
+		if r.Metrics != nil && r.Metrics.ContextGrowthTokens > 0 {
+			with = append(with, r.Metrics)
+			total += r.Metrics.ContextGrowthTokens
+		}
+	}
+	if len(with) == 0 {
+		return nil
+	}
+	out := map[string]ShareStat{}
+	for _, k := range ShareKeys() {
+		st := ShareStat{N: len(with)}
+		var shares []float64
+		for _, v := range with {
+			tok := v.ContextTokensUnattributed
+			if k != Unattributed {
+				tok = v.ContextTokensByClass[k]
+				st.ResultChars += v.ResultCharsByClass[k]
+			}
+			st.ContextTokens += tok
+			shares = append(shares, float64(tok)/float64(v.ContextGrowthTokens))
+		}
+		sort.Float64s(shares)
+		st.MedianShare, st.P90Share = median(shares), nearestRank(shares, 0.9)
+		st.ShareOfTotal = float64(st.ContextTokens) / float64(total)
+		if st.ContextTokens == 0 && st.ResultChars == 0 {
+			continue // a class no attempt in the group touched
+		}
+		out[k] = st
+	}
+	return out
 }
 
 // CurrentRows splits off the rows an aggregate may use: those whose metrics are under
@@ -173,6 +243,7 @@ func Aggregate(rows []Row) []Group {
 			sort.Float64s(vals)
 			g.Metrics[n.Name] = Stat{N: len(vals), Median: median(vals), P90: nearestRank(vals, 0.9)}
 		}
+		g.ContextShares = ContextShares(rs)
 		out = append(out, g)
 	}
 	sort.Slice(out, func(i, j int) bool {

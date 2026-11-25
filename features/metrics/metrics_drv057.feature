@@ -27,7 +27,7 @@ Feature: draiver metrics — `cd`-aware path resolution and a --split-at commit 
 
   Scenario: Rows stored under the previous metrics_version read as stale
     When I run draiver "metrics drv-910 --compute --json"
-    Then the row is computed under metrics_version 3
+    Then the row is computed under the current metrics_version
     Given drv-910's stored record is rewritten as metrics_version 2
     When I run draiver "metrics drv-910 --json"
     Then the row reads as stale
