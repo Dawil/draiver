@@ -9,7 +9,7 @@ import (
 )
 
 var briefCmd = &cobra.Command{
-	Use:   "brief <ticket[@attempt]>",
+	Use:   "brief <ticket[@attempt]|codebase-id[@n]>",
 	Short: "Replay spec + an attempt's log into a context blob for a fresh agent",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

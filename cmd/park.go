@@ -22,7 +22,7 @@ var parkClear bool
 const wokenByType = "woken-by"
 
 var parkCmd = &cobra.Command{
-	Use:   "park TICKET [REASON]",
+	Use:   "park TICKET[@ATTEMPT]|CODEBASE-ID[@N] [REASON]",
 	Short: "Suspend the attempt to Pending until a wake source fires (a handoff, no human needed)",
 	Long: "park ends the session's turn by dropping the attempt to Pending — enabled,\n" +
 		"no live agent, self-resolving — without raising a human-facing escalation. It\n" +

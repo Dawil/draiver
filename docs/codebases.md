@@ -108,8 +108,27 @@ draiver investigation new <codebase-id|path> [--title "question"] [--spec framin
   `ticket@attempt` maps an all-digit attempt to its padded id, so `cb-app@1` and
   `cb-app@0001` are the same investigation.
 - Nothing starts an investigation automatically. It is run headless by `ctl
-  start <codebase-id>@<n>` like any attempt (the control plane resolving these is
-  drvctl-063), and the human talks to it with `draiver fork`.
+  start <codebase-id>@<n>` like any attempt, and the human talks to it with
+  `draiver fork`.
+
+### Targeting one
+
+Every verb that takes a `<ticket>[@attempt]` target also takes
+`<codebase-id>[@n]` (drvctl-063): `ctl enable/disable/start/stop/restart/status/logs`,
+`fork`, `brief`, `recall`, `log`, `escalate`, `park`, `messages` and `resolve`.
+
+- The forms can't be confused: only codebase IDs start with `cb-`.
+- A bare codebase ID names its latest investigation, as a bare ticket names its
+  latest attempt. `--attempt` or `$DRAIVER_ATTEMPT` overrides that in both cases,
+  which is how an investigation session's own `draiver log <codebase-id> …` lands
+  on its own log.
+- A target that names nothing is refused with a message that names both forms. A
+  registered codebase with no investigations yet gets the `investigation new`
+  command, and `<codebase-id>@<n>` for a missing `n` lists the investigations that
+  exist. `x@`, `@1` and `a@b@c` are refused as malformed.
+- `ctl start --new-attempt` and `ctl restart --new-attempt` are refused on an
+  investigation, as `attempt new` is: a new investigation needs the framing and
+  snapshot that only `investigation new` records.
 
 ### The creation event
 

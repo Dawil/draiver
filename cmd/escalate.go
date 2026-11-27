@@ -11,7 +11,7 @@ import (
 var escalateArtefacts []string
 
 var escalateCmd = &cobra.Command{
-	Use:   "escalate TICKET QUESTION",
+	Use:   "escalate TICKET[@ATTEMPT]|CODEBASE-ID[@N] QUESTION",
 	Short: "Raise an escalation and halt with a nonzero exit code",
 	Long: "escalate appends an escalation event and exits " +
 		fmt.Sprintf("%d", ExitEscalated) + " so the supervising process stops. The gate\n" +
@@ -29,6 +29,7 @@ var escalateCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		id = e.Ticket // the resolved ticket or codebase, without any @attempt suffix
 		fmt.Fprintf(cmd.OutOrStdout(), "escalated %s/%s #%d — halting (exit %d). Resolve with: draiver resolve %s %d \"...\" --attempt %s\n",
 			id, att, e.Seq, ExitEscalated, id, e.Seq, att)
 		return &exitError{code: ExitEscalated}
