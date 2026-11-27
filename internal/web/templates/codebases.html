@@ -1,0 +1,112 @@
+{{define "codebases.html"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draiver — codebases</title>
+  <link rel="icon" id="favicon" type="image/svg+xml" href="{{.FaviconHref}}">
+  <link rel="stylesheet" href="/static/style.css">
+  {{paletteVars}}
+  <script src="/static/htmx.min.js"></script>
+  <script src="/static/favicon.js" defer></script>
+</head>
+<body>
+  {{/* drvweb-032: one row per registered codebase (drv-069). Static, like the cache
+       rollup: only the favicon polls. */}}
+  <span id="favicon-poll" hidden hx-get="/favicon-state" hx-trigger="every 3s" hx-swap="none"></span>
+  <header class="topbar">
+    <a class="back" href="/">← board</a>
+    <h1>Codebases</h1>
+    <p class="tagline">Each local repo path draiver knows, with its stored <code>cb-</code> ID. Repo settings live on each codebase's page.</p>
+  </header>
+  <main class="detail" data-testid="codebase-list">
+    {{if .Codebases}}
+    <table class="codebase-table" data-testid="codebase-table">
+      <thead><tr><th>ID</th><th>Path</th><th class="num">Attempts</th><th class="num">Landed</th><th>Latest attempt</th></tr></thead>
+      <tbody>
+      {{range .Codebases}}
+      <tr data-testid="codebase-row-{{.ID}}">
+        <td><a href="{{.Href}}" data-testid="codebase-link-{{.ID}}">{{.ID}}</a></td>
+        <td><code data-testid="codebase-path">{{.Path}}</code></td>
+        <td class="num" data-testid="codebase-attempts">{{.Attempts}}</td>
+        <td class="num" data-testid="codebase-landed">{{.Landed}}</td>
+        <td data-testid="codebase-latest">{{if .Latest}}<time datetime="{{.LatestTS}}">{{.Latest}}</time>{{else}}<span class="muted">—</span>{{end}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="muted" data-testid="codebase-empty">No codebases yet. A codebase is registered when an attempt records a repo path, or a repo is configured.</p>
+    {{end}}
+  </main>
+</body>
+</html>{{end}}
+
+{{define "codebase.html"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draiver — {{.Codebase.ID}}</title>
+  <link rel="icon" id="favicon" type="image/svg+xml" href="{{.FaviconHref}}">
+  <link rel="stylesheet" href="/static/style.css">
+  {{paletteVars}}
+  <script src="/static/htmx.min.js"></script>
+  <script src="/static/favicon.js" defer></script>
+</head>
+<body>
+  <span id="favicon-poll" hidden hx-get="/favicon-state" hx-trigger="every 3s" hx-swap="none"></span>
+  <header class="topbar">
+    <nav class="breadcrumb" aria-label="Breadcrumb" data-testid="breadcrumb">
+      <a href="/">board</a>
+      <span class="sep" aria-hidden="true">›</span>
+      <a href="/codebases">codebases</a>
+      <span class="sep" aria-hidden="true">›</span>
+      <span class="current" aria-current="page">{{.Codebase.ID}}</span>
+    </nav>
+    <h1 data-testid="codebase-id">{{.Codebase.ID}}</h1>
+    <p class="tagline"><code data-testid="codebase-path">{{.Codebase.Path}}</code> ·
+      <span data-testid="codebase-attempts">{{.Codebase.Attempts}}</span> attempt(s) ·
+      <span data-testid="codebase-landed">{{.Codebase.Landed}}</span> landed in Done</p>
+  </header>
+  <main class="detail" data-testid="codebase-show">
+    <section class="codebase-section" data-testid="codebase-settings">
+      <h2>Repo settings</h2>
+      {{template "repo-settings-panel" .Settings}}
+    </section>
+
+    {{/* Slots later tickets fill. Deliberately empty here (drvweb-032). */}}
+    <div class="codebase-slots">
+      <section class="codebase-section codebase-slot" data-testid="codebase-slot-touch-rate">
+        <h2>Touch rate</h2>
+        <p class="muted">Not shown yet — human touches per landed attempt (drv-070) will appear here.</p>
+      </section>
+      <section class="codebase-section codebase-slot" data-testid="codebase-slot-investigations">
+        <h2>Investigations</h2>
+        <p class="muted">Not shown yet — this codebase's investigations (drvweb-033) will be listed here.</p>
+      </section>
+    </div>
+
+    <section class="codebase-section" data-testid="codebase-attempt-list">
+      <h2>Attempts</h2>
+      {{if .Attempts}}
+      <table class="codebase-table">
+        <thead><tr><th>Attempt</th><th>Title</th><th>State</th><th>Started</th></tr></thead>
+        <tbody>
+        {{range .Attempts}}
+        <tr data-testid="codebase-attempt-{{.Ticket}}-{{.ID}}">
+          <td><a href="{{.Href}}">{{.Ticket}}/{{.ID}}</a></td>
+          <td>{{.Title}}</td>
+          <td><span class="state state-{{.State}}">{{stateLabel .State}}</span>{{if .Archived}} <span class="muted">archived</span>{{end}}</td>
+          <td>{{if .Started}}{{.Started}}{{else}}<span class="muted">—</span>{{end}}</td>
+        </tr>
+        {{end}}
+        </tbody>
+      </table>
+      {{else}}
+      <p class="muted" data-testid="codebase-no-attempts">No attempts on this codebase yet.</p>
+      {{end}}
+    </section>
+  </main>
+</body>
+</html>{{end}}
