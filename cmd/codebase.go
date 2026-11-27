@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Dawil/draiver/internal/codebase"
-	"github.com/Dawil/draiver/internal/config"
+	"github.com/Dawil/draiver/internal/repo"
 	"github.com/Dawil/draiver/internal/store"
 )
 
@@ -38,25 +38,10 @@ type codebaseView struct {
 }
 
 // syncCodebases registers every recorded and configured repo path and returns the
-// registry plus the per-path attempt counts.
+// registry plus the per-path attempt counts (the gateway's SyncCodebases, shared
+// with the web's codebase pages).
 func syncCodebases(root store.Root) (codebase.Registry, map[string]int, error) {
-	counts, err := codebase.RecordedPaths(root)
-	if err != nil {
-		return codebase.Registry{}, nil, err
-	}
-	paths := make([]string, 0, len(counts))
-	for p := range counts {
-		paths = append(paths, p)
-	}
-	// Configured repos are registered too. A config that fails to load just
-	// contributes nothing: the read commands should not fail on it.
-	if cfg, err := config.Load(""); err == nil {
-		for p := range cfg.Repos {
-			paths = append(paths, p)
-		}
-	}
-	reg, _, err := codebase.Sync(root, paths)
-	return reg, counts, err
+	return repo.New(root, "").SyncCodebases()
 }
 
 // registerCodebase registers repo after a `new`/`attempt new`. Best effort: the

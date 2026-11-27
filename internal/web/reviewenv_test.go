@@ -269,11 +269,12 @@ func TestReviewEnvUpThreadsParamOverride(t *testing.T) {
 
 // TestRepoSettingsReviewEnvFieldPersists pins the drv-020 repo-settings panel field:
 // it renders as an input and a POST persists it to the per-repo config, keyed by the
-// attempt's repo, like the other repo defaults.
+// codebase's path, like the other repo defaults.
 func TestRepoSettingsReviewEnvFieldPersists(t *testing.T) {
 	path := isolateConfig(t)
 	root := seedBoard(t)
 	writeAttemptMeta(t, root, "PROJ-3", "0001", "/tmp/repo", "main")
+	cb := registerCodebase(t, root, "/tmp/repo")
 
 	s, err := New(root)
 	if err != nil {
@@ -281,15 +282,15 @@ func TestRepoSettingsReviewEnvFieldPersists(t *testing.T) {
 	}
 	h := s.Handler()
 
-	// The field renders in the panel.
-	body := get(t, h, "/ticket/PROJ-3/0001").Body.String()
+	// The field renders in the panel on the codebase page.
+	body := get(t, h, "/codebases/"+cb).Body.String()
 	if !strings.Contains(body, `data-testid="repo-settings-review-env"`) {
 		t.Fatal("repo-settings panel missing the review-env field")
 	}
 
 	// Posting it persists to the repo's config entry.
 	form := "remote=&branch=&rung=&review_env=review"
-	req := httptest.NewRequest(http.MethodPost, "/ticket/PROJ-3/0001/repo-settings", strings.NewReader(form))
+	req := httptest.NewRequest(http.MethodPost, "/codebases/"+cb+"/repo-settings", strings.NewReader(form))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)

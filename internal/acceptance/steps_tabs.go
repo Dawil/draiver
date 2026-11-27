@@ -264,12 +264,12 @@ func thenProvenanceShown(w *World, sr *StepRun) error {
 	if err != nil {
 		return err
 	}
-	// The provenance + repo-settings panels live inside the provenance tabpanel.
+	// The provenance panel + repo-settings summary live inside the provenance tabpanel.
 	if !strings.Contains(html, `data-testid="attempt-tabpanel-provenance"`) {
 		return errors.New("no Provenance tabpanel")
 	}
-	if !strings.Contains(html, `data-testid="provenance"`) || !strings.Contains(html, `data-testid="repo-settings"`) {
-		return errors.New("Provenance tabpanel is missing the provenance / repo-settings panels")
+	if !strings.Contains(html, `data-testid="provenance"`) || !strings.Contains(html, `data-testid="repo-settings-summary"`) {
+		return errors.New("Provenance tabpanel is missing the provenance panel / repo-settings summary")
 	}
 	return nil
 }

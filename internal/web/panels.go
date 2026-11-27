@@ -163,18 +163,18 @@ type provenanceVM struct {
 }
 
 // repoSettingsVM drives the "repo-settings-panel" partial: the per-repo defaults
-// editor sitting immediately right of provenance on the attempt detail page
-// (drv-011). It mirrors provenanceVM's mechanics (inline inputs, post-on-change,
-// outerHTML swap, a Saved flash) but edits a DIFFERENT store with a BROADER scope:
-// provenance writes this one attempt's attempt.md, this writes the global
+// editor (drv-011), hosted on the codebase show page since drvweb-032 (it used to sit
+// beside provenance on the attempt page). It keeps provenance's mechanics (inline
+// inputs, post-on-change, outerHTML swap, a Saved flash) but writes the global
 // config.json's per-repo section, so every attempt on Repo reads the change. Repo is
-// the config key; HasRepo gates the whole panel (no repo recorded → nothing to key
-// on, so the panel renders a disabled hint instead of an editor). Remote/Branch/Rung
-// prefill from the repo's STORED entry (blank when unset, a deliberate "leave
-// unchanged" on save); the *Hint fields carry the fallback that applies while a field
-// is unset, surfaced as the input placeholder so the resolution chain is legible.
+// the config key and Action the form's POST target. HasRepo gates the editor (an
+// empty Repo has nothing to key on). Remote/Branch/Rung prefill from the repo's
+// STORED entry (blank when unset, a deliberate "leave unchanged" on save); the *Hint
+// fields carry the fallback that applies while a field is unset, surfaced as the
+// input placeholder so the resolution chain is legible.
 type repoSettingsVM struct {
-	Attempt    project.Attempt
+	Repo       string
+	Action     string
 	HasRepo    bool
 	Remote     string
 	Branch     string
@@ -197,15 +197,14 @@ type repoSettingsVM struct {
 	Saved          bool
 }
 
-// repoSettingsPanel projects an attempt into the repo-settings editor view model,
-// reading the repo's stored entry and resolved fallback from the global config. It
-// is best-effort presentation like sessionDot/pyramidBadge: a config read error
-// yields a blank (but still editable) panel rather than failing the page render. An
-// attempt with no recorded repo yields HasRepo=false — the panel shows why it is
-// disabled rather than an editor keyed on nothing.
-func (s *Server) repoSettingsPanel(a project.Attempt) repoSettingsVM {
-	vm := repoSettingsVM{Attempt: a}
-	if a.Repo == "" {
+// repoSettingsPanel projects a repo path into the repo-settings editor view model,
+// reading the repo's stored entry and resolved fallback from the global config. The
+// form posts to action. It is best-effort presentation like sessionDot/pyramidBadge:
+// a config read error yields a blank (but still editable) panel rather than failing
+// the page render. An empty repo yields HasRepo=false.
+func (s *Server) repoSettingsPanel(repo, action string) repoSettingsVM {
+	vm := repoSettingsVM{Repo: repo, Action: action}
+	if repo == "" {
 		return vm
 	}
 	vm.HasRepo = true
@@ -213,12 +212,12 @@ func (s *Server) repoSettingsPanel(a project.Attempt) repoSettingsVM {
 	if err != nil {
 		return vm // blank editor; the operator can still set values
 	}
-	stored := cfg.Repos[a.Repo]
+	stored := cfg.Repos[repo]
 	vm.Remote, vm.Branch, vm.Rung = stored.DefaultRemote, stored.DefaultBranch, stored.DefaultTestRung
 	vm.ReviewEnv = stored.ReviewEnvironment
 	vm.Overlay = stored.Overlay
 	vm.OverlayDir = cfg.OverlayDir
-	res := cfg.RepoSettings(a.Repo)
+	res := cfg.RepoSettings(repo)
 	// Placeholder hints name the fallback in force while a field is unset, so the
 	// panel reads "blank, but inheriting X" rather than just blank.
 	if vm.Remote == "" {
@@ -241,7 +240,7 @@ func (s *Server) repoSettingsPanel(a project.Attempt) repoSettingsVM {
 	// an explicit overlay wins; else <overlay_dir>/<basename> is tried; else no overlay.
 	if vm.Overlay == "" {
 		if vm.OverlayDir != "" {
-			vm.OverlayHint = "unset — falls back to " + vm.OverlayDir + "/" + filepath.Base(a.Repo)
+			vm.OverlayHint = "unset — falls back to " + vm.OverlayDir + "/" + filepath.Base(repo)
 		} else {
 			vm.OverlayHint = "unset — no overlay (in-repo .test-pyramid.yaml wins if present)"
 		}

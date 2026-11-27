@@ -46,6 +46,10 @@ Registration is automatic, idempotent and deterministic:
 - `draiver new` and `draiver attempt new` register their `--repo` if it is new,
   and print `registered codebase cb-… for …`.
 - `draiver codebase add <path> [--id cb-…]` registers a path explicitly.
+- The web UI's codebase pages (`/codebases`, `/codebases/<id>`) register the
+  same paths as `codebase ls` when they load. The attempt page only reads the
+  registry: an attempt whose path isn't registered yet links to the list page
+  instead of a show page.
 
 ## Storage
 
@@ -69,6 +73,25 @@ draiver codebase rename <id|path> <new-id>
 
 `--json` prints `[{"id", "path", "attempts"}]` for `ls` and one object for
 `show`. `attempts` counts the attempt directories that record the path.
+
+## Web UI
+
+drvweb-032 gives codebases two pages, reached from the board's **Codebases** link:
+
+- **`/codebases`** has one row per registered codebase: its ID, path, number of
+  attempts, number landed in Done, and the date of its latest attempt. The counts
+  leave out investigations, as `metrics --codebase` does, so they can differ from
+  `codebase ls`.
+- **`/codebases/<id>`** hosts the **repo-settings panel**: remote, branch, test
+  rung, review env, overlay, and the global `overlay_dir`. A blank field leaves the
+  stored value alone and a changed one is written; the panel flashes Saved. The
+  form posts to `/codebases/<id>/repo-settings`. The page also lists the codebase's
+  attempts, newest first, linking to each attempt page, and has empty slots for
+  touch rate (drv-070) and investigations (drvweb-033).
+
+The attempt page no longer hosts the editor. Its Provenance tab shows the repo
+settings read-only and links to the codebase page, and the attempt header links to
+the codebase too.
 
 ## Investigations
 

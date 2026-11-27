@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Dawil/draiver/internal/codebase"
 	"github.com/Dawil/draiver/internal/config"
+	"github.com/Dawil/draiver/internal/store"
 )
 
 // isolateConfig points config resolution ($DRAIVER_CONFIG) at a temp file so the
@@ -21,11 +23,26 @@ func isolateConfig(t *testing.T) string {
 	return path
 }
 
+// registerCodebase registers path in the data root's codebase registry and
+// returns its ID — the codebase page the repo-settings panel now lives on.
+func registerCodebase(t *testing.T, root store.Root, path string) string {
+	t.Helper()
+	reg, _, err := codebase.Sync(root, []string{path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := reg.ByPath(path)
+	if !ok {
+		t.Fatalf("codebase for %s not registered", path)
+	}
+	return c.ID
+}
+
 // postRepoSettings posts the repo-settings form the way the panel does, same-origin.
-func postRepoSettings(t *testing.T, h http.Handler, id, att, remote, branch, rung string) *httptest.ResponseRecorder {
+func postRepoSettings(t *testing.T, h http.Handler, cbID, remote, branch, rung string) *httptest.ResponseRecorder {
 	t.Helper()
 	form := url.Values{"remote": {remote}, "branch": {branch}, "rung": {rung}}
-	req := httptest.NewRequest(http.MethodPost, "/ticket/"+id+"/"+att+"/repo-settings", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/codebases/"+cbID+"/repo-settings", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Origin", "http://"+req.Host)
 	rr := httptest.NewRecorder()
@@ -42,64 +59,100 @@ func loadRepoSettings(t *testing.T, path, repoPath string) config.RepoSettings {
 	return c.Repos[repoPath]
 }
 
-// TestRepoSettingsPanelRendersRightOfProvenance pins the panel onto the attempt page
-// beside provenance, with the scope note that makes the broader blast radius explicit
-// and the three keyed inputs prefilled from the repo's stored entry.
-func TestRepoSettingsPanelRendersRightOfProvenance(t *testing.T) {
+// TestRepoSettingsPanelOnCodebasePage pins the editor onto the codebase show page
+// (drvweb-032), with the scope note and keyed inputs prefilled from the stored entry
+// and posting to the codebase's route.
+func TestRepoSettingsPanelOnCodebasePage(t *testing.T) {
 	path := isolateConfig(t)
 	root := seedBoard(t)
 	writeAttemptMeta(t, root, "PROJ-3", "0001", "/tmp/repo", "main")
-	// Seed a stored entry so the panel prefills.
+	cb := registerCodebase(t, root, "/tmp/repo")
 	rung := "integration"
 	if _, err := config.SetRepoSettings(path, "/tmp/repo", config.RepoSettingsUpdate{DefaultTestRung: &rung}); err != nil {
 		t.Fatal(err)
 	}
-
 	s, err := New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := get(t, s.Handler(), "/ticket/PROJ-3/0001").Body.String()
-
+	if cb != "cb-repo" {
+		t.Fatalf("registered ID = %q, want cb-repo", cb)
+	}
+	rr := get(t, s.Handler(), "/codebases/cb-repo")
+	if rr.Code != 200 {
+		t.Fatalf("GET /codebases/cb-repo = %d\n%s", rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
 	for _, want := range []string{
 		`data-testid="repo-settings"`,
 		`data-testid="repo-settings-scope"`,
 		`data-testid="repo-settings-remote"`,
 		`data-testid="repo-settings-branch"`,
 		`data-testid="repo-settings-rung"`,
-		`/ticket/PROJ-3/0001/repo-settings`,
-		`value="integration"`,    // the stored rung prefills
-		`<code>/tmp/repo</code>`, // scope names the repo
+		`data-testid="repo-settings-review-env"`,
+		`data-testid="repo-settings-overlay"`,
+		`data-testid="repo-settings-overlay-dir"`,
+		`hx-post="/codebases/cb-repo/repo-settings"`,
+		`value="integration"`,
+		`<code>/tmp/repo</code>`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Errorf("repo-settings panel missing %q", want)
+			t.Errorf("codebase page panel missing %q", want)
 		}
-	}
-	// It renders to the RIGHT of provenance: both inside the panel-row, provenance first.
-	if !strings.Contains(body, `data-testid="panel-row"`) {
-		t.Error("panels should share a panel-row wrapper")
-	}
-	if pi, ri := strings.Index(body, `data-testid="provenance"`), strings.Index(body, `data-testid="repo-settings"`); pi < 0 || ri < 0 || pi > ri {
-		t.Errorf("repo-settings should follow provenance (provenance@%d, repo-settings@%d)", pi, ri)
 	}
 }
 
-// TestRepoSettingsNoRepoDisablesPanel pins that an attempt with no recorded repo
-// shows the disabled hint, not an editor keyed on nothing.
-func TestRepoSettingsNoRepoDisablesPanel(t *testing.T) {
+// TestAttemptPageShowsReadOnlySummary pins that the attempt page no longer hosts
+// the editor: it shows the stored values read-only and links to the codebase page.
+func TestAttemptPageShowsReadOnlySummary(t *testing.T) {
+	path := isolateConfig(t)
+	root := seedBoard(t)
+	writeAttemptMeta(t, root, "PROJ-3", "0001", "/tmp/repo", "main")
+	registerCodebase(t, root, "/tmp/repo")
+	rung := "integration"
+	if _, err := config.SetRepoSettings(path, "/tmp/repo", config.RepoSettingsUpdate{DefaultTestRung: &rung}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := get(t, s.Handler(), "/ticket/PROJ-3/0001").Body.String()
+	for _, bad := range []string{`data-testid="repo-settings-form"`, `/repo-settings"`, `name="rung"`} {
+		if strings.Contains(body, bad) {
+			t.Errorf("attempt page still hosts the editor: found %q", bad)
+		}
+	}
+	for _, want := range []string{
+		`data-testid="repo-settings-summary"`,
+		`data-testid="repo-settings-codebase-link" href="/codebases/cb-repo"`,
+		`data-testid="attempt-codebase-link" href="/codebases/cb-repo"`,
+		`integration`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("attempt page missing %q", want)
+		}
+	}
+	if pi, ri := strings.Index(body, `data-testid="provenance"`), strings.Index(body, `data-testid="repo-settings-summary"`); pi < 0 || ri < 0 || pi > ri {
+		t.Errorf("summary should follow provenance (provenance@%d, summary@%d)", pi, ri)
+	}
+}
+
+// TestRepoSettingsNoRepoDisablesSummary pins that an attempt with no recorded repo
+// shows the disabled hint and no codebase link.
+func TestRepoSettingsNoRepoDisablesSummary(t *testing.T) {
 	isolateConfig(t)
 	root := seedBoard(t)
 	s, err := New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// PROJ-1/0002 records no attempt.md → no repo.
 	body := get(t, s.Handler(), "/ticket/PROJ-1/0002").Body.String()
 	if !strings.Contains(body, `data-testid="repo-settings-disabled"`) {
 		t.Error("an attempt with no repo should show the disabled hint")
 	}
-	if strings.Contains(body, `data-testid="repo-settings-form"`) {
-		t.Error("an attempt with no repo must not render an editor form")
+	if strings.Contains(body, `data-testid="attempt-codebase-link"`) {
+		t.Error("an attempt with no repo has no codebase to link to")
 	}
 }
 
@@ -110,13 +163,14 @@ func TestRepoSettingsSaveWritesGlobalConfig(t *testing.T) {
 	path := isolateConfig(t)
 	root := seedBoard(t)
 	writeAttemptMeta(t, root, "PROJ-3", "0001", "/tmp/checkout", "main")
+	cb := registerCodebase(t, root, "/tmp/checkout")
 	s, err := New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := s.Handler()
 
-	rr := postRepoSettings(t, h, "PROJ-3", "0001", "forgejo", "trunk", "e2e")
+	rr := postRepoSettings(t, h, cb, "forgejo", "trunk", "e2e")
 	if rr.Code != 200 {
 		t.Fatalf("POST repo-settings = %d, want 200\n%s", rr.Code, rr.Body.String())
 	}
@@ -133,29 +187,30 @@ func TestRepoSettingsSaveWritesGlobalConfig(t *testing.T) {
 	}
 }
 
-// TestRepoSettingsSaveSharedAcrossAttempts is the ticket's reason to exist: a write
-// from ONE attempt's panel is observed by ANOTHER attempt on the same repo, because
-// the store is the one global config, not per-attempt attempt.md.
+// TestRepoSettingsSaveSharedAcrossAttempts pins that one write on the codebase page
+// is observed by every attempt on the repo: the store is the one global config.
 func TestRepoSettingsSaveSharedAcrossAttempts(t *testing.T) {
 	isolateConfig(t)
 	root := seedBoard(t)
 	// Two attempts on the SAME repo path.
 	writeAttemptMeta(t, root, "PROJ-3", "0001", "/tmp/shared", "main")
 	writeAttemptMeta(t, root, "PROJ-2", "0001", "/tmp/shared", "main")
+	cb := registerCodebase(t, root, "/tmp/shared")
 	s, err := New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := s.Handler()
 
-	// Set the default remote from PROJ-3/0001's panel.
-	if rr := postRepoSettings(t, h, "PROJ-3", "0001", "forgejo", "", ""); rr.Code != 200 {
+	// Set the default remote once, on the codebase page.
+	if rr := postRepoSettings(t, h, cb, "forgejo", "", ""); rr.Code != 200 {
 		t.Fatalf("POST = %d\n%s", rr.Code, rr.Body.String())
 	}
-	// PROJ-2/0001's page (a different attempt) now prefills the same value.
-	other := get(t, h, "/ticket/PROJ-2/0001").Body.String()
-	if !strings.Contains(other, `value="forgejo"`) {
-		t.Errorf("a second attempt on the same repo should observe the one write\n%s", other)
+	// Both attempts' read-only summaries show the one write.
+	for _, page := range []string{"/ticket/PROJ-3/0001", "/ticket/PROJ-2/0001"} {
+		if !strings.Contains(get(t, h, page).Body.String(), `data-testid="repo-settings-summary-remote">forgejo<`) {
+			t.Errorf("%s should show the shared remote", page)
+		}
 	}
 }
 
@@ -165,6 +220,7 @@ func TestRepoSettingsBlankLeavesStoredUnchanged(t *testing.T) {
 	path := isolateConfig(t)
 	root := seedBoard(t)
 	writeAttemptMeta(t, root, "PROJ-3", "0001", "/tmp/repo", "main")
+	cb := registerCodebase(t, root, "/tmp/repo")
 	remote, branch := "forgejo", "trunk"
 	if _, err := config.SetRepoSettings(path, "/tmp/repo", config.RepoSettingsUpdate{DefaultRemote: &remote, DefaultBranch: &branch}); err != nil {
 		t.Fatal(err)
@@ -175,7 +231,7 @@ func TestRepoSettingsBlankLeavesStoredUnchanged(t *testing.T) {
 	}
 
 	// Change only the rung; post the prefilled remote/branch back verbatim.
-	if rr := postRepoSettings(t, s.Handler(), "PROJ-3", "0001", "forgejo", "trunk", "integration"); rr.Code != 200 {
+	if rr := postRepoSettings(t, s.Handler(), cb, "forgejo", "trunk", "integration"); rr.Code != 200 {
 		t.Fatalf("POST = %d\n%s", rr.Code, rr.Body.String())
 	}
 	got := loadRepoSettings(t, path, "/tmp/repo")
@@ -191,6 +247,7 @@ func TestRepoSettingsClearFallsBack(t *testing.T) {
 	path := isolateConfig(t)
 	root := seedBoard(t)
 	writeAttemptMeta(t, root, "PROJ-3", "0001", "/tmp/repo", "main")
+	cb := registerCodebase(t, root, "/tmp/repo")
 	remote := "forgejo"
 	if _, err := config.SetRepoSettings(path, "/tmp/repo", config.RepoSettingsUpdate{DefaultRemote: &remote}); err != nil {
 		t.Fatal(err)
@@ -201,7 +258,7 @@ func TestRepoSettingsClearFallsBack(t *testing.T) {
 	}
 
 	// Clear the remote (prefill "forgejo" → submitted "").
-	if rr := postRepoSettings(t, s.Handler(), "PROJ-3", "0001", "", "", ""); rr.Code != 200 {
+	if rr := postRepoSettings(t, s.Handler(), cb, "", "", ""); rr.Code != 200 {
 		t.Fatalf("POST = %d\n%s", rr.Code, rr.Body.String())
 	}
 	if got := loadRepoSettings(t, path, "/tmp/repo").DefaultRemote; got != "" {
@@ -210,11 +267,12 @@ func TestRepoSettingsClearFallsBack(t *testing.T) {
 }
 
 // TestRepoSettingsGuards covers the route's guards: cross-origin is refused, an
-// unknown attempt 404s, and an attempt with no repo is a 400 (no key to write under).
+// unknown codebase 404s, and the old attempt-scoped route no longer exists.
 func TestRepoSettingsGuards(t *testing.T) {
 	isolateConfig(t)
 	root := seedBoard(t)
 	writeAttemptMeta(t, root, "PROJ-3", "0001", "/tmp/repo", "main")
+	cb := registerCodebase(t, root, "/tmp/repo")
 	s, err := New(root)
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +281,7 @@ func TestRepoSettingsGuards(t *testing.T) {
 
 	// Cross-origin.
 	form := url.Values{"remote": {"evil"}}
-	req := httptest.NewRequest(http.MethodPost, "/ticket/PROJ-3/0001/repo-settings", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, "/codebases/"+cb+"/repo-settings", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
 	rr := httptest.NewRecorder()
@@ -232,13 +290,18 @@ func TestRepoSettingsGuards(t *testing.T) {
 		t.Errorf("cross-origin POST = %d, want 403", rr.Code)
 	}
 
-	// Unknown attempt.
-	if rr := postRepoSettings(t, h, "PROJ-3", "9999", "x", "", ""); rr.Code != http.StatusNotFound {
-		t.Errorf("unknown attempt = %d, want 404", rr.Code)
+	// Unknown codebase.
+	if rr := postRepoSettings(t, h, "cb-nope", "x", "", ""); rr.Code != http.StatusNotFound {
+		t.Errorf("unknown codebase = %d, want 404", rr.Code)
 	}
 
-	// No repo recorded → 400.
-	if rr := postRepoSettings(t, h, "PROJ-1", "0002", "x", "", ""); rr.Code != http.StatusBadRequest {
-		t.Errorf("no-repo POST = %d, want 400", rr.Code)
+	// The old attempt-scoped route is gone.
+	old := httptest.NewRequest(http.MethodPost, "/ticket/PROJ-3/0001/repo-settings", strings.NewReader("remote=x"))
+	old.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	oldRR := httptest.NewRecorder()
+	h.ServeHTTP(oldRR, old)
+	if rr := oldRR; rr.Code != http.StatusNotFound && rr.Code != http.StatusMethodNotAllowed {
+		t.Errorf("old attempt route = %d, want 404/405", rr.Code)
 	}
+	_ = cb
 }
