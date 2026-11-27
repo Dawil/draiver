@@ -781,3 +781,28 @@ a.kind-chip[href]:hover { border-color: var(--accent); color: var(--ink); }
 .repo-settings-summary dd { margin: 0; }
 .codebase-ref { color: var(--accent); text-decoration: none; }
 .codebase-ref:hover { text-decoration: underline; }
+
+/* drvweb-033: investigations and proposal triage. */
+.codebase-investigations .investigation-new { margin: 6px 0 12px; }
+.codebase-investigations .fork-session, .investigation-framing .fork-session { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.investigation-framing { max-width: 900px; font-size: 13px; }
+.investigation-framing h2 { font-size: 14px; margin: 14px 0 6px; }
+.investigation-snapshot pre { max-height: 320px; overflow: auto; font-size: 12px; background: var(--panel-2); padding: 8px 10px; border-radius: 6px; }
+.triage-flash { padding: 8px 12px; border: 1px solid var(--done); border-radius: 6px; color: var(--done); margin: 0 0 16px; font-size: 13px; }
+.triage-flash a { color: var(--accent); }
+.proposal { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 0 0 12px; max-width: 900px; }
+.proposal-head { display: flex; gap: 10px; align-items: center; font-size: 12px; color: var(--muted); }
+.proposal-status { text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+.proposal-accepted .proposal-status { color: var(--done); }
+.proposal-rejected .proposal-status { color: var(--alert); }
+.proposal-withdrawn, .proposal-superseded { opacity: .6; }
+.proposal-null-badge { background: var(--panel-2); border-radius: 999px; padding: 1px 8px; color: var(--ink); }
+.proposal-title { font-size: 15px; margin: 6px 0; }
+.proposal-body { font-size: 13px; }
+.proposal-ticket, .proposal-verdict { font-size: 13px; }
+.proposal-ticket a { color: var(--accent); }
+.proposal-triage { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.triage-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.triage-form input { background: var(--panel-2); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 13px; }
+.triage-form .hint { font-size: 12px; color: var(--muted); }
+.triage-error { flex-basis: 100%; margin: 0; padding: 6px 10px; border-radius: 6px; background: var(--alert-bg); color: var(--alert); font-size: 13px; }

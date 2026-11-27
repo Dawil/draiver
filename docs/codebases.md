@@ -86,8 +86,27 @@ drvweb-032 gives codebases two pages, reached from the board's **Codebases** lin
   rung, review env, overlay, and the global `overlay_dir`. A blank field leaves the
   stored value alone and a changed one is written; the panel flashes Saved. The
   form posts to `/codebases/<id>/repo-settings`. The page also lists the codebase's
-  attempts, newest first, linking to each attempt page, and has empty slots for
-  touch rate (drv-070) and investigations (drvweb-033).
+  attempts, newest first, linking to each attempt page, and has an empty slot for
+  touch rate (drv-070). Its **Investigations** section (drvweb-033) lists the
+  codebase's investigations, newest first, with framing, state, number of live
+  proposals and how many are settled. It offers the `draiver investigation new`
+  command to copy: investigations are started by hand only.
+- **`/codebases/<id>/investigations/<n>`** (drvweb-033) is one investigation: its
+  framing, the metrics snapshot from its creation event (the full
+  `metrics-snapshot.json` in a disclosure), a link to its attempt page (transcript,
+  log, and the fork command when there is a session), and its proposals. Each
+  unsettled proposal has two triage forms:
+  - **Accept** takes the ticket ID you type and runs `draiver new <ID>
+    --from-proposal <proposal>`. A null proposal ("no intervention recommended")
+    needs no ID: Accept agrees that nothing needs doing, as `proposal accept` does.
+  - **Reject** takes an optional reason and runs `proposal reject --reason`.
+
+  The web calls the same gateway functions as the CLI (`repo.NewFromProposal`,
+  `repo.SettleProposal`), so the checks and events are identical. A refusal (an ID
+  that already exists, an invalid ID, a proposal settled meanwhile) re-renders the
+  page with the error beside the proposal and writes nothing. An accepted proposal
+  links to its ticket and shows that ticket's state, so the chain from
+  investigation to ticket to landed is visible.
 
 The attempt page no longer hosts the editor. Its Provenance tab shows the repo
 settings read-only and links to the codebase page, and the attempt header links to
@@ -189,8 +208,8 @@ no ticket can take that directory. Some refusals keep the container consistent:
 - `draiver codebase rename` is refused for a codebase that has investigations,
   because they are stored and addressed under its ID.
 
-On the board an investigation shows as an ordinary attempt card. Its own web UI
-comes with drvweb-033 and drvweb-034. `codebase ls` counts its attempts
+On the board an investigation shows as an ordinary attempt card. Its own page is
+under its codebase (drvweb-033, see [Web UI](#web-ui)). `codebase ls` counts its attempts
 alongside the codebase's ticket attempts.
 
 ### The investigation prompt

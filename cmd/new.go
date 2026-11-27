@@ -12,9 +12,8 @@ import (
 
 	"github.com/Dawil/draiver/internal/attempt"
 	"github.com/Dawil/draiver/internal/codebase"
-	"github.com/Dawil/draiver/internal/config"
 	"github.com/Dawil/draiver/internal/project"
-	"github.com/Dawil/draiver/internal/worktree"
+	"github.com/Dawil/draiver/internal/repo"
 )
 
 var (
@@ -140,42 +139,8 @@ const errNoRepo = "a repo path is required: pass --repo <local git working tree>
 // failure to the first `ctl merge`. flagBase is trimmed; an explicit --base is
 // trusted as given (it need not exist yet — sync can create history under it).
 func resolveBase(ctx context.Context, repoPath, flagBase string) (string, error) {
-	if b := strings.TrimSpace(flagBase); b != "" {
-		return b, nil
-	}
-	// With no explicit --base, the repo's configured default_branch (drv-011) is the
-	// next source before git: a repo can declare its trunk once in config and every
-	// new attempt defaults its base from it. Read best-effort — a missing/unreadable
-	// config (or an unset default_branch) just falls through to the repo's current
-	// branch below, so creation never fails on a config error.
-	if cfg, err := config.Load(""); err == nil {
-		if b := cfg.RepoSettings(repoPath).Branch; b != "" {
-			return b, nil
-		}
-	}
-	head, ok, err := worktree.HeadBranch(ctx, repoPath)
-	switch {
-	case err != nil:
-		// The repo path is not a resolvable git working tree (git missing, or the
-		// path is not a repo). drvctl-017 keeps repo *validity* a daemon-time concern,
-		// not a creation-time one, so base defaulting follows suit: record no base and
-		// let `ctl merge`/`sync` surface it later, rather than hard-fail creation on a
-		// path the daemon would reject anyway.
-		return "", nil
-	case !ok:
-		// A real repo, but on a detached HEAD — there is a repo to consult yet no
-		// branch to default from, so require an explicit --base here, near the person
-		// who can fix it, per the spec.
-		return "", fmt.Errorf("%s", errNoBase)
-	default:
-		return head, nil
-	}
+	return repo.ResolveBase(ctx, repoPath, flagBase)
 }
-
-// errNoBase is returned when the base cannot be defaulted (the repo is on a
-// detached HEAD) and no --base was given. The base is the merge target / sync
-// source, so an attempt must record one to be landable (drvctl-021).
-const errNoBase = "a base branch is required: the repo is on a detached HEAD so it cannot be defaulted; pass --base <branch> (the branch this attempt lands back into)"
 
 // buildSpec produces the spec.md bytes for a new ticket and validates that the
 // title has exactly one source. It performs no side effects, so `new` can call
@@ -228,25 +193,13 @@ func buildSpec(id string) ([]byte, error) {
 // carrying a colon, quote, leading `#`, or any other metacharacter can't produce
 // invalid frontmatter (which every later status/brief/webui would choke on).
 // Plain values marshal unquoted, so ordinary values stay verbatim.
-func yamlLine(key, val string) string {
-	out, err := yaml.Marshal(map[string]string{key: val})
-	if err != nil {
-		// Marshalling a string-valued map does not fail; guard defensively so a
-		// future change here can never silently drop the value.
-		return key + ": " + val
-	}
-	return strings.TrimRight(string(out), "\n")
-}
+func yamlLine(key, val string) string { return repo.YAMLLine(key, val) }
 
 // optionalSpecLine renders a spec.md metadata line (newline included): a set
-// value as a real YAML line, an unset one as a commented example naming the key,
-// a sample, and that it is optional board-grouping metadata. loadSpecMeta parses
-// YAML, so the commented line is ignored on read — the field is simply unset.
+// value as a real YAML line, an unset one as a commented example (see
+// repo.OptionalSpecLine).
 func optionalSpecLine(key, val, example string) string {
-	if strings.TrimSpace(val) != "" {
-		return yamlLine(key, val) + "\n"
-	}
-	return fmt.Sprintf("# %s: %s  # optional board-grouping metadata\n", key, example)
+	return repo.OptionalSpecLine(key, val, example)
 }
 
 // scaffoldSpec renders a fresh spec.md with identity frontmatter and a stub body.

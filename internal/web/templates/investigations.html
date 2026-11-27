@@ -1,0 +1,128 @@
+{{/* drvweb-033: a codebase's investigations (drv-071) and the investigation page
+     with its proposals (drv-072) and their triage. */}}
+
+{{define "copy-command"}}{{/* A copyable command. Reuses forkcopy.js, which copies any
+     .fork-copy button's data-command and reports in the sibling .fork-copied. */}}
+<span class="fork-session" data-testid="{{.TestID}}">
+  <code class="fork-command" data-testid="{{.TestID}}-text">{{.Command}}</code>
+  <button type="button" class="compose-submit fork-copy" data-testid="{{.TestID}}-copy"
+    data-command="{{.Command}}" aria-label="{{.Label}}">Copy</button>
+  <span class="fork-copied" role="status" aria-live="polite"></span>
+</span>{{end}}
+
+{{define "investigations-slot"}}
+<section class="codebase-section codebase-investigations" data-testid="codebase-slot-investigations">
+  <h2>Investigations</h2>
+  <p class="muted">An investigation turns this codebase's history into proposals, which you accept as tickets or reject. Investigations are started by hand. Run this on the host:</p>
+  <p class="investigation-new">{{template "copy-command" (copyCommand .NewCommand "investigation-new" "Copy the command that starts an investigation")}}</p>
+  {{if .Rows}}
+  <table class="codebase-table" data-testid="investigation-table">
+    <thead><tr><th>Investigation</th><th>Framing</th><th>State</th><th class="num">Proposals</th><th class="num">Settled</th><th>Started</th></tr></thead>
+    <tbody>
+    {{range .Rows}}
+    <tr data-testid="investigation-row-{{.Address}}">
+      <td><a href="{{.Href}}" data-testid="investigation-link">{{.Address}}</a></td>
+      <td>{{if .Title}}{{.Title}}{{else}}<span class="muted">no framing given</span>{{end}}</td>
+      <td><span class="state state-{{.State}}" data-testid="investigation-state">{{stateLabel .State}}</span>{{if .Archived}} <span class="muted">archived</span>{{end}}</td>
+      <td class="num" data-testid="investigation-proposals">{{.Proposals}}</td>
+      <td class="num" data-testid="investigation-settled">{{.Settled}}</td>
+      <td>{{if .Started}}{{.Started}}{{else}}<span class="muted">—</span>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted" data-testid="investigation-none">No investigations on this codebase yet.</p>
+  {{end}}
+</section>
+{{end}}
+
+{{define "investigation.html"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Draiver — {{.Address}}</title>
+  <link rel="icon" id="favicon" type="image/svg+xml" href="{{.FaviconHref}}">
+  <link rel="stylesheet" href="/static/style.css">
+  {{paletteVars}}
+  <script src="/static/htmx.min.js"></script>
+  <script src="/static/favicon.js" defer></script>
+  <script src="/static/forkcopy.js" defer></script>
+</head>
+<body>
+  <span id="favicon-poll" hidden hx-get="/favicon-state" hx-trigger="every 3s" hx-swap="none"></span>
+  <header class="topbar">
+    <nav class="breadcrumb" aria-label="Breadcrumb" data-testid="breadcrumb">
+      <a href="/">board</a>
+      <span class="sep" aria-hidden="true">›</span>
+      <a href="/codebases">codebases</a>
+      <span class="sep" aria-hidden="true">›</span>
+      <a href="{{.Codebase.Href}}">{{.Codebase.ID}}</a>
+      <span class="sep" aria-hidden="true">›</span>
+      <span class="current" aria-current="page">{{.Address}}</span>
+    </nav>
+    <h1 data-testid="investigation-address">{{.Address}}{{if .Title}} — {{.Title}}{{end}}</h1>
+    <p class="tagline">
+      <span class="state state-{{.State}}" data-testid="investigation-state">{{stateLabel .State}}</span> ·
+      <span data-testid="investigation-settled-count">{{.Settled}} of {{.Live}}</span> proposal(s) settled ·
+      <a class="codebase-ref" href="{{.AttemptHref}}" data-testid="investigation-attempt-link">attempt view (transcript, log{{if .ForkCommand}}, fork{{end}})</a>
+    </p>
+  </header>
+  <main class="detail" data-testid="investigation-page">
+    {{if .Flash}}<p class="triage-flash" role="status" data-testid="triage-flash">{{.Flash}}{{if .FlashTicket}} <a href="{{.FlashHref}}">{{.FlashTicket}}</a>.{{end}}</p>{{end}}
+
+    <section class="codebase-section investigation-framing" data-testid="investigation-framing">
+      {{.Framing}}
+      {{if .Snapshot}}<details class="investigation-snapshot" data-testid="investigation-snapshot">
+        <summary>Full metrics snapshot (<code>metrics-snapshot.json</code>)</summary>
+        <pre>{{.Snapshot}}</pre>
+      </details>{{end}}
+      {{if .ForkCommand}}<p class="muted">Question the investigation's agent in a private, read-only fork:</p>
+      <p>{{template "copy-command" (copyCommand .ForkCommand "investigation-fork" "Copy fork command")}}</p>{{end}}
+    </section>
+
+    <section class="codebase-section" data-testid="investigation-proposals">
+      <h2>Proposals</h2>
+      {{if not .Proposals}}<p class="muted" data-testid="proposal-none">No proposals yet. The investigation's agent records them with <code>draiver propose</code>.</p>{{end}}
+      {{range .Proposals}}
+      <article class="proposal proposal-{{.Status}}{{if .Null}} proposal-null{{end}}" id="proposal-{{.Seq}}" data-testid="proposal-{{.Seq}}">
+        <header class="proposal-head">
+          <span class="proposal-id"><code>{{.ID}}</code></span>
+          <span class="proposal-status" data-testid="proposal-status">{{.Status}}</span>
+          {{if .Null}}<span class="proposal-null-badge" data-testid="proposal-null">no intervention recommended</span>{{end}}
+        </header>
+        <h3 class="proposal-title" data-testid="proposal-title">{{.Title}}</h3>
+        <div class="proposal-body">{{.Body}}</div>
+        {{if .Ticket}}<p class="proposal-ticket" data-testid="proposal-ticket">Accepted as ticket
+          <a href="{{.TicketHref}}" data-testid="proposal-ticket-link">{{.Ticket}}</a>{{if .TicketFound}}
+          <span class="state state-{{.TicketState}}" data-testid="proposal-ticket-state">{{stateLabel .TicketState}}</span>{{end}}
+          <span class="muted">by {{.SettledBy}}</span></p>
+        {{else if eq (print .Status) "accepted"}}<p class="proposal-verdict muted" data-testid="proposal-verdict">Accepted by {{.SettledBy}}{{if .Null}}: nothing needs doing{{end}}.</p>
+        {{else if eq (print .Status) "rejected"}}<p class="proposal-verdict" data-testid="proposal-verdict">Rejected by {{.SettledBy}}{{if .Reason}}: <span data-testid="proposal-reason">{{.Reason}}</span>{{end}}</p>
+        {{else if not .Live}}<p class="proposal-verdict muted" data-testid="proposal-verdict">{{if eq (print .Status) "withdrawn"}}Withdrawn by {{.SettledBy}}{{if .Reason}}: {{.Reason}}{{end}}{{else}}Superseded by a later proposal{{end}}. It doesn't count toward the investigation.</p>{{end}}
+
+        {{if .Open}}
+        <div class="proposal-triage" data-testid="proposal-triage">
+          {{if .Error}}<p class="triage-error" role="alert" data-testid="triage-error">{{.Error}}</p>{{end}}
+          <form method="post" action="{{.AcceptAction}}" class="triage-form" data-testid="accept-form">
+            {{if .Null}}
+            <button type="submit" class="compose-submit" data-testid="accept-submit">Accept: nothing needs doing</button>
+            {{else}}
+            <label>Ticket ID <input name="ticket_id" value="{{.TicketInput}}" required placeholder="e.g. PROJ-123" autocomplete="off" data-testid="accept-ticket-id"></label>
+            <button type="submit" class="compose-submit" data-testid="accept-submit">Accept as ticket</button>
+            <span class="hint">runs <code>draiver new &lt;ID&gt; --from-proposal {{.ID}}</code></span>
+            {{end}}
+          </form>
+          <form method="post" action="{{.RejectAction}}" class="triage-form" data-testid="reject-form">
+            <label>Reason <input name="reason" value="{{.ReasonInput}}" placeholder="optional" autocomplete="off" data-testid="reject-reason"></label>
+            <button type="submit" class="compose-submit" data-testid="reject-submit">Reject</button>
+          </form>
+        </div>
+        {{end}}
+      </article>
+      {{end}}
+    </section>
+  </main>
+</body>
+</html>{{end}}

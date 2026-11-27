@@ -186,28 +186,15 @@ func settleProposal(cmd *cobra.Command, raw, typ, verb, reason string) error {
 	if typ != proposal.TypeWithdraw && strings.HasPrefix(actor, "agent:") {
 		return fmt.Errorf("refusing to %s proposal %s as %s: settling a proposal is a human's decision", strings.TrimPrefix(typ, "proposal-"), raw, actor)
 	}
-	ps, err := foldProposals(root, ref.Ticket, ref.Attempt)
+	st, err := repo.New(root, actor).SettleProposal(ref.Ticket, ref.Attempt, ref.Seq, typ, verb, reason)
 	if err != nil {
 		return err
 	}
-	id := proposal.ID(ref.Ticket, ref.Attempt, ref.Seq)
-	p, err := proposal.Check(ps, ref.Seq, id)
-	if err != nil {
-		return err
-	}
-	ev := event.Event{Type: typ, Refs: []int{ref.Seq}, Body: proposal.VerdictBody(verb, id, p.Title, reason)}
-	if typ == proposal.TypeWithdraw {
-		ev.Supersedes = []int{ref.Seq}
-	}
-	written, err := repo.New(root, actor).AppendAt(ref.Ticket, ref.Attempt, ev)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(cmd.OutOrStdout(), "%s proposal %s (#%d): %s\n", strings.ToLower(verb), id, written.Seq, p.Title)
-	if typ == proposal.TypeAccept && !p.Null {
+	fmt.Fprintf(cmd.OutOrStdout(), "%s proposal %s (#%d): %s\n", strings.ToLower(verb), st.ID, st.Event.Seq, st.Proposal.Title)
+	if typ == proposal.TypeAccept && !st.Proposal.Null {
 		fmt.Fprintf(cmd.OutOrStdout(), "  note: accepted without a ticket. To accept a proposal and create its ticket in one step, run `draiver new <ID> --from-proposal <proposal>` on an open proposal instead (drv-073)\n")
 	}
-	if a, err := project.LoadAttempt(root, ref.Ticket, ref.Attempt); err == nil && a.State == project.Done {
+	if st.InvestigationDone {
 		fmt.Fprintf(cmd.OutOrStdout(), "investigation %s is Done: every proposal is settled\n", proposal.Investigation(ref.Ticket, ref.Attempt))
 	}
 	return nil
