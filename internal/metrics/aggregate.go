@@ -320,7 +320,9 @@ type Ref struct{ Ticket, Attempt string }
 // the recorded repo_id when there is one, else on the attempt's repo path
 // canonicalized to its toplevel, else on a repo_id inferred from that path (so a
 // legacy attempt in a second clone of the same remote still matches). Codebase
-// ledger tickets are never selected: they are not work. since, when non-zero, drops
+// ledger tickets are never selected: they are not work. Nor are investigations
+// (drv-071): they read the codebase's history rather than change it, and they
+// snapshot this very aggregate. since, when non-zero, drops
 // attempts started before it.
 func SelectCodebase(root store.Root, cb Codebase, since time.Time) ([]Ref, error) {
 	tickets, err := root.ListTickets()
@@ -334,7 +336,7 @@ func SelectCodebase(root store.Root, cb Codebase, since time.Time) ([]Ref, error
 			return nil, err
 		}
 		if len(ids) > 0 {
-			if a, err := project.LoadAttempt(root, t, ids[0]); err == nil && a.Type == project.TypeCodebase {
+			if a, err := project.LoadAttempt(root, t, ids[0]); err == nil && (a.Type == project.TypeCodebase || a.Type == project.TypeInvestigation) {
 				continue
 			}
 		}

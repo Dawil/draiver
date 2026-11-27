@@ -59,3 +59,26 @@ func VersionOf(text string) string {
 	// provenance field while staying short enough to read on the board.
 	return "sha256:" + hex.EncodeToString(sum[:6])
 }
+
+//go:embed investigation.md
+var investigation string
+
+// Investigation returns the investigation protocol (drv-071): the system-prompt
+// append for an investigation attempt, which mines a codebase's history for
+// proposals instead of turning a spec into a diff. Like Content it is a
+// compile-time constant with no per-attempt data, so it caches as a shared prefix
+// across every investigation.
+func Investigation() string {
+	return investigation
+}
+
+// Select picks a session's system-prompt append. An investigation always gets the
+// investigation protocol, in place of ticketAppend (the shipped handbook or an
+// operator's append_system_prompt_file); every other attempt keeps ticketAppend
+// unchanged.
+func Select(isInvestigation bool, ticketAppend string) string {
+	if isInvestigation {
+		return investigation
+	}
+	return ticketAppend
+}

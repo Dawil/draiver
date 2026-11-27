@@ -3,6 +3,7 @@ package handbook_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -109,5 +110,44 @@ func repoRoot(t *testing.T) string {
 			t.Fatal("go.mod not found walking up from test file")
 		}
 		dir = parent
+	}
+}
+
+// TestSelectInvestigationPrompt (drv-071): an investigation's session gets the
+// investigation protocol instead of the ticket append; any other attempt keeps
+// the ticket append unchanged, including an operator override or an empty one.
+func TestSelectInvestigationPrompt(t *testing.T) {
+	if got := handbook.Select(true, handbook.Content()); got != handbook.Investigation() {
+		t.Fatalf("investigation got %.40q…, want the investigation protocol", got)
+	}
+	if got := handbook.Select(true, ""); got != handbook.Investigation() {
+		t.Fatal("an empty ticket append must not disable the investigation protocol")
+	}
+	for _, ticketAppend := range []string{handbook.Content(), "operator override", ""} {
+		if got := handbook.Select(false, ticketAppend); got != ticketAppend {
+			t.Fatalf("ticket append %.20q replaced by %.40q", ticketAppend, got)
+		}
+	}
+}
+
+// TestInvestigationPromptCoversTheBrief (drv-071): the investigation protocol says
+// what an investigation is for and how it works, and is byte-invariant (no ticket
+// ids), so it caches as a shared prefix like the handbook.
+func TestInvestigationPromptCoversTheBrief(t *testing.T) {
+	p := handbook.Investigation()
+	for _, want := range []string{
+		"proposals", "not a diff", "draiver metrics --codebase", "--by file", "--by command",
+		"ctl logs", "escalation", "review", "in-repo", "shadow knowledge", "eval",
+		"throwaway experiments", "draiver fork", "<codebase-id>@<n>",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("investigation prompt lacks %q", want)
+		}
+	}
+	if p == handbook.Content() || handbook.VersionOf(p) == handbook.Version() {
+		t.Fatal("investigation prompt is the ticket handbook")
+	}
+	if regexp.MustCompile(`\b(drv|drvctl|drvweb)-\d+`).MatchString(p) {
+		t.Error("investigation prompt names a ticket id; it must be byte-invariant across investigations")
 	}
 }

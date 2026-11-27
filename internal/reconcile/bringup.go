@@ -26,6 +26,7 @@ import (
 	"github.com/Dawil/draiver/internal/completion"
 	"github.com/Dawil/draiver/internal/event"
 	"github.com/Dawil/draiver/internal/gate"
+	"github.com/Dawil/draiver/internal/handbook"
 	"github.com/Dawil/draiver/internal/kb"
 	"github.com/Dawil/draiver/internal/limit"
 	"github.com/Dawil/draiver/internal/manage"
@@ -136,6 +137,9 @@ func (r *Reconciler) bringUp(ctx context.Context, a project.Attempt) (*wired, er
 	// DRAIVER_ATTEMPT=<id>, so the agent's `draiver` writes are attributed to it and
 	// target its own attempt without an export prefix on every call.
 	spec.Env = append(spec.Env, agentmsg.IdentityEnv(adapterName, a.ID)...)
+	// An investigation (drv-071) is brought up with the investigation protocol in
+	// place of the ticket handbook; every other attempt keeps the daemon's append.
+	spec.SystemPromptAppend = handbook.Select(a.Type == project.TypeInvestigation, spec.SystemPromptAppend)
 
 	handle, err := manage.New(sess, wm, newAdapter, manage.Config{
 		Ticket:  a.Ticket,

@@ -36,9 +36,17 @@ const (
 // TypeCodebase is a belief *ledger* for a codebase, not a unit of work, so it
 // never actuates (no enable, no reconciler run), rests Parked, and never reaches
 // Done — see NormalizeType and restingState. See docs/belief-store.md.
+//
+// TypeInvestigation (drv-071) marks an investigation: an attempt on a codebase
+// that turns its history into proposals rather than a spec into a diff. Its
+// container "ticket" is the codebase ID (`<cb-id>/attempts/<n>`), created only by
+// `draiver investigation new`. Unlike a ledger it is work, so it gets the ordinary
+// state machine; what differs is its system prompt (handbook.Select) and that the
+// codebase metrics aggregate leaves it out. See docs/codebases.md.
 const (
-	TypeTicket   = "ticket"
-	TypeCodebase = "codebase"
+	TypeTicket        = "ticket"
+	TypeCodebase      = "codebase"
+	TypeInvestigation = "investigation"
 )
 
 // NormalizeType resolves a raw `type:` frontmatter value to a known ticket type.
@@ -55,6 +63,8 @@ func NormalizeType(raw string) (string, error) {
 		return TypeTicket, nil
 	case TypeCodebase:
 		return TypeCodebase, nil
+	case TypeInvestigation:
+		return TypeInvestigation, nil
 	default:
 		return "", fmt.Errorf("unknown ticket type %q: want %q or %q", raw, TypeTicket, TypeCodebase)
 	}
@@ -64,7 +74,7 @@ func NormalizeType(raw string) (string, error) {
 type SpecMeta struct {
 	ID       string `yaml:"id"`
 	Title    string `yaml:"title"`
-	Type     string `yaml:"type"` // ticket (default) | codebase — see NormalizeType (drv-037)
+	Type     string `yaml:"type"` // ticket (default) | codebase | investigation — see NormalizeType (drv-037, drv-071)
 	Project  string `yaml:"project"`
 	Team     string `yaml:"team"`
 	Assignee string `yaml:"assignee"`

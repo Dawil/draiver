@@ -47,6 +47,7 @@ type fakeAdapter struct {
 	killed     bool
 	resumeID   string
 	env        []string // the spawn/resume spec's Env (drvctl-059)
+	sysAppend  string   // the spawn/resume spec's SystemPromptAppend (drv-071)
 	prompts    []string
 	decisions  map[string]agent.Decision
 
@@ -62,6 +63,7 @@ func (a *fakeAdapter) Spawn(ctx context.Context, spec agent.SessionSpec) (string
 	a.mu.Lock()
 	a.started = true
 	a.env = append([]string(nil), spec.Env...)
+	a.sysAppend = spec.SystemPromptAppend
 	a.mu.Unlock()
 	const id = "sess-live"
 	a.emit(agent.Event{Kind: agent.EventSystem, SessionID: id})
@@ -72,6 +74,7 @@ func (a *fakeAdapter) Resume(ctx context.Context, sessionID string, spec agent.S
 	a.mu.Lock()
 	a.resumeID = sessionID
 	a.env = append([]string(nil), spec.Env...)
+	a.sysAppend = spec.SystemPromptAppend
 	a.started = true
 	// A live resume comes online only after its first user turn (drvctl-056); a
 	// stale id starts a process that dies on arrival and never emits init at all, so
