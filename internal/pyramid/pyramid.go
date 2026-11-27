@@ -573,6 +573,12 @@ func envNames(p *Pyramid) string {
 // ticket has a changelog fragment") needs it. draiver attaches no meaning to it.
 const TicketEnvVar = "DRAIVER_TICKET"
 
+// SelectEnvVar carries `draiver test RUNG --select S` to the rung's run: (drv-074): an
+// opaque, advisory selector draiver passes through verbatim and never interprets. The
+// rung decides what S means (draiver's own evals rung maps it to promptfoo's
+// --filter-pattern) and may ignore it. Empty or unset means "no selector".
+const SelectEnvVar = "DRAIVER_SELECT"
+
 // TicketEnv returns the environment additions that carry ticket to a rung command,
 // layered over any other extra env (the overlay contract). A blank ticket — a run
 // outside an attempt branch — adds nothing, leaving the command to decide what an
