@@ -275,6 +275,72 @@ Failed tool calls are split by kind — never one blended rate.
 | `ticket_scoped_test_files` | Test files in the final diff whose base name carries the attempt's own ticket id **and** a throwaway prefix (`zz_`, `tmp_`, `adhoc`), e.g. `zz_drv044_focus_test.go`. | A focus harness built because the suite can't run a subset. |
 | `inventions` (codebase only) | Both of the above, grouped by name pattern (ticket ids and the text between the throwaway prefix and the test suffix collapse to `*`, e.g. `features/acceptance/zz_*_test.go`), most attempts first. | The same workaround reinvented across tickets. Build it once, in the codebase. |
 
+## Touch rate (drv-070)
+
+A human should only have to tell the agent something once. A **touch** is a moment
+where the human had to step in. The **touch rate** of a codebase is its touches per
+attempt landed in Done. A touch-heavy codebase is a candidate for an investigation
+(drv-071), which is started by hand.
+
+### Definition
+
+Folded from each attempt's hash-chained log. There is no transcript, no LLM and no clock:
+
+| Field | Definition |
+|---|---|
+| `escalations_resolved` | Distinct escalations on the attempt answered by a `resolution` whose actor is `human:*`. A resolution referring to two escalations counts two; a second resolution of the same escalation counts nothing. **Not touches:** the supervisor's own resolution of a context-auto-stop (tagged `context-auto-restart`, though it carries the supervisor's human actor), and a parent's `resolve --by` (`parent:*`). |
+| `changes_requested` | Review claims that were sent back rather than approved: a `human:*` `decision` lands after the claim and before the next claim or `done`. That decision is the Review → Running reopen (the board's "Decision — reopen to Running"). A claim counts once, however many decisions follow it. An agent's own decision after its claim is not a touch. |
+| `total` | `escalations_resolved + changes_requested`. |
+| `landed_at` | The last `done` event, when the attempt is in Done; else null. |
+
+Every row carries `touches` (`{total, escalations_resolved, changes_requested}`) and
+`landed_at`, outside `metrics`. They are read from the log on every row in every mode,
+so a `missing` or `stale` row has them too, and they are not versioned by
+`metrics_version`. `--sort touches` ranks rows by them.
+
+The codebase rate is **touches / landed**:
+
+- **Numerator:** the touches of every selected attempt, landed or not. An abandoned,
+  rejected, in-review or unresolved attempt's touches count, so a touch-heavy attempt
+  that never landed cannot disappear from the metric. Running attempts count only with
+  `--include-running`, as everywhere else.
+- **Denominator:** the selected attempts in Done.
+- `rate` is null when nothing landed.
+
+Touches are **deliberately not categorised**. There is no "product decision" vs
+"missing context" class, no reason asked for at resolve time, and no reading of the
+escalation or decision text. It is a dumb count. Interpreting it, deciding what the
+codebase failed to say, is the investigation's job. Older logs written before supervision
+stamped agent writes `human:…`, so on those a decision by the agent after its own claim
+can read as a send-back. The count is still at most one per claim.
+
+### Aggregate and trend
+
+`--codebase` prints `touch rate R: T touch(es) (E escalation(s) resolved, C changes
+requested) over L landed; N attempt(s) in the numerator`, whole or per `--split-at`
+cohort, and a `TOUCHES` column (`total (escalations+changes)`) per row. It works with
+`--since`. In `--json` it is `aggregate.touch_rate` (and `split.before|after.aggregate.touch_rate`):
+
+```json
+"touch_rate": {
+  "touches": 6, "escalations_resolved": 4, "changes_requested": 2,
+  "attempts": 4, "landed": 3, "rate": 2,
+  "trend": [{"week": "2026-11-23", "touches": 6, "landed": 3, "rate": 2,
+             "window_touches": 6, "window_landed": 3, "window_rate": 2}]
+}
+```
+
+Unlike the per-model groups, the touch rate covers **every** selected row, `stale` and
+`missing` ones included, because it never reads stored metrics.
+
+`trend` is a weekly series (Monday to Sunday, UTC; `week` is the Monday) for charting
+touch rate over time. A touch falls in the week of its own event (the resolution or the
+reopening decision), and a landing falls in the week of its `done`. So an abandoned
+attempt's touches still show, with no landing to key them by. Weeks with no data between
+the first and last are present with zeros. Each point has the week's own `rate` and a
+trailing `TouchTrendWeeks` (4) week `window_rate`. Each rate sits beside its sample size
+(`landed`, `window_landed`), so a reader can see when a rate rests on three tickets.
+
 ## Hotspot views
 
 `draiver metrics --codebase PATH --by file|command` ranks across the selected attempts
@@ -327,6 +393,7 @@ agent rediscovers, which a script or an AGENTS.md line could replace.
                 "metrics": {"exploration_prefix_calls": {"n": 8, "median": 4, "p90": 11}, ...}}],
     "unread_docs": ["docs/guide.md"],
     "excluded_stale": 0,
+    "touch_rate": { ...see Touch rate },
     "inventions": [{"kind": "ticket-scoped-test", "pattern": "features/acceptance/zz_*_test.go",
                     "attempts": ["drv-044@0001", "drv-047@0001"], "files": ["..."]}]
   },
@@ -348,7 +415,7 @@ whole selection's:
 ```
 
 A `Row` is `{ticket, attempt, source, partial, metrics_version, computed_at,
-transcript_cmd, provenance, usage, metrics}`, where `metrics` holds every field named in
+transcript_cmd, provenance, usage, metrics, touches, landed_at}`, where `metrics` holds every field named in
 the tables above (with `prefix_basis`, `final_diff` and `transcript`, plus `files[]` and
 `commands[]`, the per-attempt inputs to the `--by` views). It is `null` when `source` is
 `missing`. A `stale` row keeps its older values. `total` counts rows before `--limit`.

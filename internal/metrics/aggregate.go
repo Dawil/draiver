@@ -52,6 +52,12 @@ var NumericMetrics = []Numeric{
 	{"review_round_trips", onM(func(v *Values) *float64 { return fi(v.ReviewRoundTrips) })},
 	{"escalations", onM(func(v *Values) *float64 { return fi(v.Escalations) })},
 	{"human_interrupts", onM(func(v *Values) *float64 { return fi(v.HumanInterrupts) })},
+	{"touches", func(r Row) *float64 {
+		if r.Touches == nil {
+			return nil
+		}
+		return fi(r.Touches.Total)
+	}},
 	{"diff_files", onM(func(v *Values) *float64 { return fp(v.DiffFiles) })},
 	{"diff_lines", onM(func(v *Values) *float64 { return fp(v.DiffLines) })},
 	{"exploration_prefix_calls", onM(func(v *Values) *float64 { return fi(v.ExplorationPrefixCalls) })},

@@ -68,6 +68,12 @@ type Row struct {
 	// Metrics is nil when Source is missing.
 	Metrics *Values `json:"metrics"`
 
+	// Touches and LandedAt are folded from the log on every row in every mode
+	// (drv-070), independent of Source: a missing or stale row still has them.
+	// LandedAt is the attempt's last done event, null unless it is in Done.
+	Touches  *Touches   `json:"touches"`
+	LandedAt *time.Time `json:"landed_at"`
+
 	running bool
 }
 
@@ -92,6 +98,7 @@ func Build(root store.Root, ticket, att string, opts Options) (Row, error) {
 		return Row{}, err
 	}
 	lf := FromLog(a)
+	touches, landedAt := FoldTouches(a)
 	row := Row{
 		Ticket: ticket, Attempt: att, Started: meta.Started,
 		TranscriptCmd: TranscriptCommand(ticket, att),
@@ -99,6 +106,8 @@ func Build(root store.Root, ticket, att string, opts Options) (Row, error) {
 		running:       lf.Running,
 		Provenance:    recordedProvenance(meta),
 		Usage:         usageOf(root, ticket, att, meta),
+		Touches:       &touches,
+		LandedAt:      landedAt,
 	}
 
 	if lf.Running && !opts.IncludeRunning {
