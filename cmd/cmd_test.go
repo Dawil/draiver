@@ -83,6 +83,7 @@ func resetForRun(t *testing.T) {
 	attemptName = ""
 	attemptSetTool, attemptSetModel, attemptSetRepo, attemptSetBase = "", "", "", ""
 	inboxMine = false
+	codebaseJSON, codebaseAddID = false, ""
 	ctlLogsFollow, ctlLogsJSON = false, false
 	ctlStatusAll = false
 	canaryRepo = ""

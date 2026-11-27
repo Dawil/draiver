@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Dawil/draiver/internal/attempt"
+	"github.com/Dawil/draiver/internal/codebase"
 	"github.com/Dawil/draiver/internal/config"
 	"github.com/Dawil/draiver/internal/project"
 	"github.com/Dawil/draiver/internal/worktree"
@@ -53,6 +54,11 @@ the imported frontmatter do (ambiguous). A rejected new writes nothing.`,
 		if root.Exists(id) {
 			return fmt.Errorf("ticket %q already exists", id)
 		}
+		// The cb- prefix is reserved for codebase IDs (drv-069), so a ticket id can
+		// never be confused with one in a `<id>@<n>` target.
+		if err := codebase.ValidateTicketID(id); err != nil {
+			return err
+		}
 
 		// Resolve the ticket type before any side effect (drv-037): an unknown
 		// --type is rejected here, near the author, writing no orphan ticket. An
@@ -94,6 +100,7 @@ the imported frontmatter do (ambiguous). A rejected new writes nothing.`,
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "created %s attempt %s at %s\n", id, m.ID, root.TicketDir(id))
+		registerCodebase(cmd, root, m.Repo)
 		return nil
 	},
 }
