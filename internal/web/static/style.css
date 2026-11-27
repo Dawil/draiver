@@ -788,3 +788,25 @@ a.kind-chip[href]:hover { border-color: var(--accent); color: var(--ink); }
 .fork-copied-failed { color: var(--review); }
 .fork-command-row { padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .fork-command { user-select: all; overflow-wrap: anywhere; color: var(--ink); }
+
+/* Codebase pages (drvweb-032): a plain table for the list and the show page's
+   attempts, sections for settings and the slots later tickets fill. */
+.codebase-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 0 0 20px; }
+.codebase-table th, .codebase-table td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.codebase-table th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.codebase-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.codebase-table a { color: var(--accent); text-decoration: none; }
+.codebase-table a:hover { text-decoration: underline; }
+.codebase-section { margin: 0 0 24px; }
+.codebase-section h2 { font-size: 14px; margin: 0 0 10px; }
+.codebase-slots { display: flex; flex-wrap: wrap; gap: 16px; margin: 0 0 24px; }
+.codebase-slot { flex: 1 1 280px; margin: 0; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 8px; }
+.codebase-slot p { margin: 0; font-size: 13px; }
+.repo-settings-summary .provenance-row .provenance-value { font-family: var(--mono, monospace); font-size: 12px; }
+/* The codebase page has the width the attempt page's side-by-side panel lacked, so
+   the editor's placeholder hints (the fallback in force) read in full. */
+.codebase-section .repo-settings .provenance-input { min-width: 560px; }
+.repo-settings-summary dl { margin: 0 0 8px; }
+.repo-settings-summary dd { margin: 0; }
+.codebase-ref { color: var(--accent); text-decoration: none; }
+.codebase-ref:hover { text-decoration: underline; }

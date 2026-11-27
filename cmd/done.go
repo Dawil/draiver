@@ -22,7 +22,7 @@ var doneCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "closed %s/%s (seq %d)\n", id, att, e.Seq)
+		fmt.Fprintf(cmd.OutOrStdout(), "closed %s/%s (seq %d)\n", e.Ticket, att, e.Seq)
 		return nil
 	},
 }

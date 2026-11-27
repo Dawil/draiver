@@ -36,7 +36,7 @@ import (
 var forkPrint bool
 
 var forkCmd = &cobra.Command{
-	Use:   "fork <ticket[@attempt]>",
+	Use:   "fork <ticket[@attempt]|codebase-id[@n]>",
 	Short: "Open a private, read-only fork of an attempt's Claude Code session",
 	Long: "fork opens an interactive copy of the attempt's claude-code session under a NEW\n" +
 		"session id (`claude --resume <id> --fork-session --permission-mode plan`), run in\n" +

@@ -22,6 +22,7 @@ package repo
 import (
 	"fmt"
 
+	"github.com/Dawil/draiver/internal/codebase"
 	"github.com/Dawil/draiver/internal/config"
 	"github.com/Dawil/draiver/internal/event"
 	"github.com/Dawil/draiver/internal/project"
@@ -385,6 +386,29 @@ func (r *Repo) RepoSettings(repoPath string) (config.Resolved, error) {
 		return config.Resolved{}, err
 	}
 	return cfg.RepoSettings(repoPath), nil
+}
+
+// SyncCodebases registers every repo path an attempt records, plus every key of the
+// config's `repos`, as a codebase (drv-069), and returns the registry with each
+// normalized path's attempt count. It is the implicit registration `draiver codebase
+// ls` performs, shared with the web's codebase pages (drvweb-032) so neither writes
+// codebases.json by hand. A config that fails to load just contributes no paths.
+func (r *Repo) SyncCodebases() (codebase.Registry, map[string]int, error) {
+	counts, err := codebase.RecordedPaths(r.root)
+	if err != nil {
+		return codebase.Registry{}, nil, err
+	}
+	paths := make([]string, 0, len(counts))
+	for p := range counts {
+		paths = append(paths, p)
+	}
+	if cfg, err := config.Load(""); err == nil {
+		for p := range cfg.Repos {
+			paths = append(paths, p)
+		}
+	}
+	reg, _, err := codebase.Sync(r.root, paths)
+	return reg, counts, err
 }
 
 // LoadAttempt loads one attempt's derived state and event log.

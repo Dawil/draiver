@@ -23,7 +23,6 @@ var resolveCmd = &cobra.Command{
 		"human actor. It can only ever unblock — never ratify a child Review→Done.",
 	Args: cobra.ExactArgs(3),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		id := args[0]
 		seq, err := strconv.Atoi(args[1])
 		if err != nil {
 			return fmt.Errorf("escalation seq must be an integer: %q", args[1])
@@ -34,10 +33,7 @@ var resolveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
-		if !root.Exists(id) {
-			return fmt.Errorf("ticket %q not found under %s", id, root.Dir)
-		}
-		att, err := resolveAttempt(root, id)
+		id, att, err := resolveTarget(root, args[0])
 		if err != nil {
 			return err
 		}

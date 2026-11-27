@@ -326,7 +326,8 @@ without corrupting the ordering.
 It also crowns the ladder with an **advisory `evals` rung** (drv-065). It tests the repo's
 *agent context*: a headless agent works in throwaway clones, and the rung is bound to
 an `agent` environment that blocks without the `claude` CLI. A bare `draiver test` never
-reaches it; run it with `draiver test evals --only`. draiver has no eval-specific
+reaches it; run it with `draiver test evals --only` (add `--select <case>` to run one
+case, drv-074). draiver has no eval-specific
 interface: the rung is just `run:` + `environment:` + `required: false` + `artifacts:`.
 See [`evals.md`](./evals.md), which also covers how to measure a docs change with it.
 
@@ -352,12 +353,46 @@ promotion's `qa` — inherits the caller's environment plus what draiver injects
 | `DRAIVER_CODEBASE_DIR` / `DRAIVER_OVERLAY_DIR` | an overlay is active (drv-041, below) — including review environments (drv-053) | the codebase / overlay worktree (for a review env: its review checkouts) |
 | `DRAIVER_REVIEW_PORT` / `DRAIVER_REVIEW_INSTANCE` | review environments (drv-020) | the allocated port / instance id |
 | `DRAIVER_PROMOTE_ENV` / `DRAIVER_PROMOTE_BASE` | promotion `qa` (drv-043) | the promotion's env / base |
+| **`DRAIVER_SELECT`** | the rung's `run:` in `draiver test RUNG --select S` (drv-074, below) | `S`, verbatim. **Empty** in every other `draiver test` run, including `--detach`: an inherited value is blanked |
+| `DRAIVER_FOCUS_TAGS` / `_DIR` / `_NAME` | `draiver test RUNG --tags/--dir/--name` (drv-063) | the focus, for a BDD runner |
 
 `DRAIVER_TICKET` exists so a repo can write ticket-keyed checks — this repo's
 `changelog` rung requires `changelog.d/$DRAIVER_TICKET.md` — without draiver knowing
 anything about them. draiver attaches no meaning to the value. Off an attempt branch
 (e.g. a human on `main`) nothing is injected; a rung that needs a ticket should then
 fail loudly (or fall back to its own source) rather than pass silently.
+
+### Targeted rung runs: `--select` and `DRAIVER_SELECT` (drv-074)
+
+Some rungs are too expensive to run in full for each experiment. The `evals` rung is
+the motivating case: an intervention should flip one specific eval, and you want to
+check that eval before and after. `--select` points a run at part of one rung:
+
+```sh
+draiver test evals --only --select 'task E3'
+```
+
+- **Convention: one environment variable, `DRAIVER_SELECT`.** draiver exports the
+  selector to the rung's `run:` exactly as given. It does not trim it, split it, quote
+  it or parse it, and it is not appended to the command line. That would mean quoting
+  it into someone else's shell string, and it would break a `run:` that doesn't expect
+  an extra argument. `up`, the healthchecks and `down` see it too, but only `run:`
+  should act on it.
+- **The rung decides what it means.** draiver knows nothing about the tool behind a
+  rung. This repo's `evals/run.sh` turns it into promptfoo's `--filter-pattern` (a
+  regex on the case description, see [`evals.md`](./evals.md)). A BDD runner could
+  read it as a scenario name, and a Go rung could pass it to `-run`.
+- **The selector is advisory.** A rung that never reads `DRAIVER_SELECT` just runs in
+  full, so `--select` is safe on any rung. It is never an error. Read a selected
+  run's output to see what actually ran.
+- **A selected run records nothing.** Like a focused run (`--tags/--dir/--name`), only
+  `RUNG` runs, with no lower rungs. No `test-result` is appended and no report is
+  captured into the attempt. `--log` and `--detach` are refused, because a partial
+  run can never count as a pass for the gate. `--only` is accepted but not required.
+- **An unselected run never sees a stale selector.** draiver sets `DRAIVER_SELECT` to
+  empty for every other `draiver test` run, so an `export DRAIVER_SELECT=…` left in a
+  shell can't quietly narrow a full climb that then gets recorded. In a rung, test it
+  with `[ -n "${DRAIVER_SELECT:-}" ]`: empty and unset both mean "no selector".
 
 ## Overlays (drv-041): the pyramid from a separate, developer-owned repo
 
@@ -549,7 +584,8 @@ refusal:
 ### Web UI (`internal/web`)
 
 - **Settings.** The per-codebase `overlay` and the global `overlay_dir` are both
-  edited from the existing repo-settings panel on the attempt page — `overlay` as a
+  edited from the repo-settings panel on the codebase page (`/codebases/<id>`,
+  drvweb-032; it used to sit on the attempt page) — `overlay` as a
   twin of `review_env` through `SetRepoSettings`; `overlay_dir`, being global,
   through a separate `SetOverlayDir` gateway. Both round-trip through `config.json`
   without clobbering other keys.

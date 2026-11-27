@@ -85,12 +85,34 @@ Those edits are experiments, not deliverables: do not push them, do not claim
 
 ## 6. Deliver proposals
 
-Record each proposal on your log as a `--type decision` whose first line names the
-intervention, with the evidence, the eval and the expected flip in the body. When
-you have proposals, or you are blocked on something only a human can decide,
-`draiver escalate <codebase-id> "<question>"` and stop. Do not poll for the
+Record each proposal with `draiver propose`, under a **provisional title** (the
+human gives a real ticket its ID later):
+
+```
+draiver propose "<provisional title>" --body proposal.md   # or --body - for stdin
+```
+
+The body is free text: what to change, why (cite the tickets, escalations,
+transcripts or metrics behind it), and the targeted eval(s) you expect to flip from
+failing to passing. There are no categories or types. Each proposal gets an ID,
+`<codebase-id>@<n>#<k>`, printed by `propose` and by `draiver proposal ls`.
+
+If you found nothing worth changing, say so: `draiver propose --none --body …`
+records "no intervention recommended, because …". A finished investigation that
+found nothing must be distinguishable from one that hasn't finished.
+
+Before a human settles a proposal you may revise it: `draiver propose "<title>"
+--body … --supersedes <proposal>` replaces it, and `draiver proposal withdraw
+<proposal> [--reason …]` retracts it. Nothing you propose leaves draiver: it never
+creates a ticket on a forge. Accepting or rejecting is the human's decision
+(`draiver proposal accept|reject`); you cannot settle your own proposals. The
+investigation is **Done** once it has at least one proposal and every proposal is
+settled.
+
+When your proposals are recorded, or you are blocked on something only a human can
+decide, `draiver escalate <codebase-id> "<question>"` and stop. Do not poll for the
 answer; the human resolves it from the board, and a fresh session will see the
-resolution in its brief.
+resolution (and any settled proposals, via `draiver proposal ls`) in its brief.
 
 The human may talk to you through `draiver fork`, and may post messages from the
 board. When a `📬` notice appears, run `draiver messages` and act on what it says.

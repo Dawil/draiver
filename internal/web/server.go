@@ -35,13 +35,14 @@
 //	                GET /cache · POST …/star
 //	attempt.go      GET /ticket/{id} · GET …/{attempt} · GET …/{attempt}/live
 //	panels.go       detail-page panel view models: capability, repo settings, edges
-//	settings.go     POST …/provenance · POST …/repo-settings · POST …/supervision ·
+//	settings.go     POST …/provenance · POST /codebases/{id}/repo-settings · POST …/supervision ·
 //	                POST /ticket/{id}/edges
 //	controls.go     POST …/enable · POST …/archive · POST …/resolve ·
 //	                POST …/restart-context
 //	gitcontrols.go  POST …/git/push · POST …/git/sync
 //	logs.go         POST …/log · GET …/agent-logs · GET …/system-logs (SSE)
 //	report.go       GET …/report[/asset|/download] · POST …/report/rerun
+//	codebases.go    GET /codebases · GET /codebases/{id} (POST …/repo-settings is in settings.go)
 //	reviewenv.go    POST …/review-env/{env}/up|down · GET …/review-env/{env}/status
 //	promote.go      POST …/promote/{env} · POST …/done (mark done)
 //
@@ -231,29 +232,30 @@ func New(root store.Root, opts ...Option) (*Server, error) {
 	s.gw = repo.New(s.root, s.actor)
 	tmpl, err := template.New("").
 		Funcs(template.FuncMap{
-			"stateLabel":        stateLabel,
-			"badge":             func(s project.State, oob bool) badgeVM { return badgeVM{State: s, OOB: oob} },
-			"cardHref":          cardHref,
-			"cardTitle":         cardTitle,
-			"isInvestigation":   isInvestigation,
-			"investigationAddr": investigationAddr,
-			"canEnable":         canEnable,
-			"canArchive":        canArchive,
-			"canMarkDone":       s.canMarkDone,
-			"restartContext":    restartContext,
-			"archiveAction":     archiveAction,
-			"reviewLink":        reviewLink,
-			"shortSHA":          shortSHA,
-			"provenance":        func(a project.Attempt) provenanceVM { return provenanceVM{Attempt: a} },
-			"repoSettings":      s.repoSettingsPanel,
-			"cachePanel":        cachePanel,
-			"cohortRow":         cohortRow,
-			"sessionDot":        s.sessionDot,
-			"pyramidBadge":      s.pyramidBadge,
-			"promoChips":        s.promoChips,
-			"gitPosition":       s.gitPosition,
-			"paletteVars":       paletteVars,
-			"inlineMD":          s.inlineMD,
+			"stateLabel":          stateLabel,
+			"badge":               func(s project.State, oob bool) badgeVM { return badgeVM{State: s, OOB: oob} },
+			"cardHref":            cardHref,
+			"cardTitle":           cardTitle,
+			"isInvestigation":     isInvestigation,
+			"investigationAddr":   investigationAddr,
+			"canEnable":           canEnable,
+			"canArchive":          canArchive,
+			"canMarkDone":         s.canMarkDone,
+			"restartContext":      restartContext,
+			"archiveAction":       archiveAction,
+			"reviewLink":          reviewLink,
+			"shortSHA":            shortSHA,
+			"provenance":          func(a project.Attempt) provenanceVM { return provenanceVM{Attempt: a} },
+			"repoSettingsSummary": s.repoSettingsSummary,
+			"codebaseRef":         s.codebaseRef,
+			"cachePanel":          cachePanel,
+			"cohortRow":           cohortRow,
+			"sessionDot":          s.sessionDot,
+			"pyramidBadge":        s.pyramidBadge,
+			"promoChips":          s.promoChips,
+			"gitPosition":         s.gitPosition,
+			"paletteVars":         paletteVars,
+			"inlineMD":            s.inlineMD,
 		}).
 		ParseFS(templatesFS, "templates/*.html")
 	if err != nil {
@@ -313,7 +315,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /ticket/{id}/{attempt}/promote/{env}", s.handlePromote)
 	mux.HandleFunc("POST /ticket/{id}/{attempt}/done", s.handleMarkDone)
 	mux.HandleFunc("POST /ticket/{id}/{attempt}/provenance", s.handleProvenance)
-	mux.HandleFunc("POST /ticket/{id}/{attempt}/repo-settings", s.handleRepoSettings)
+	mux.HandleFunc("GET /codebases", s.handleCodebases)
+	mux.HandleFunc("GET /codebases/{id}", s.handleCodebase)
+	mux.HandleFunc("POST /codebases/{id}/repo-settings", s.handleRepoSettings)
 	mux.HandleFunc("POST /ticket/{id}/{attempt}/supervision", s.handleSupervision)
 	mux.Handle("GET /static/", http.FileServerFS(staticFS))
 	return mux

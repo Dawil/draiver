@@ -45,7 +45,8 @@
     <p class="tagline">{{.Attempt.Title}}
       {{if .Attempt.Tool}} · <span data-testid="attempt-tool">{{.Attempt.Tool}}</span>{{end}}
       {{if .Attempt.Model}} · {{.Attempt.Model}}{{end}}
-      {{if .Attempt.Assignee}} · {{.Attempt.Assignee}}{{end}}</p>
+      {{if .Attempt.Assignee}} · {{.Attempt.Assignee}}{{end}}
+      {{if .Attempt.Repo}}{{with codebaseRef .Attempt.Repo}} · <a class="codebase-ref" data-testid="attempt-codebase-link" href="{{.Href}}">{{if .OK}}{{.ID}}{{else}}codebase{{end}}</a>{{end}}{{end}}</p>
     {{/* Overlay provenance (drv-041): which developer-owned test-pyramid overlay repo
          and exact commit a `draiver test` run resolved its pyramid from, so an
          overlay-driven run is explainable after the fact. Rendered only once a run
@@ -115,17 +116,16 @@
         </section>
       </div>
 
-      {{/* Provenance + repo-settings sit side by side within the tab: the left panel
+      {{/* Provenance + repo settings sit side by side within the tab: the left panel
            edits THIS attempt's attempt.md (repo/base), shelling `draiver attempt set`
-           (drvctl-028) on a blur that changed a value; the right edits the repo's
-           defaults in the global config.json (drv-011) — one attempt vs every attempt
-           on the repo. The row wraps to stacked on a narrow viewport. Each POST
-           re-renders its panel in place (outerHTML on #provenance / #repo-settings),
-           unchanged. */}}
+           (drvctl-028) on a blur that changed a value; the right is a READ-ONLY
+           summary of the repo's defaults with a link to the codebase page, which
+           hosts the editor since drvweb-032 (the settings belong to the repo, not the
+           attempt). The row wraps to stacked on a narrow viewport. */}}
       <div class="tabpanel" role="tabpanel" id="attempt-tabpanel-provenance" data-testid="attempt-tabpanel-provenance" aria-labelledby="attempt-tab-provenance" hidden>
         <div class="panel-row" data-testid="panel-row">
           {{template "provenance-panel" (provenance .Attempt)}}
-          {{template "repo-settings-panel" (repoSettings .Attempt)}}
+          {{template "repo-settings-summary" (repoSettingsSummary .Attempt)}}
         </div>
       </div>
 
@@ -621,8 +621,9 @@
   </form>
 </section>{{end}}
 
-{{/* repo-settings-panel (drv-011): the per-repo defaults editor, immediately right of
-     provenance and reusing its inline-edit mechanics (a Save-buttonless form that
+{{/* repo-settings-panel (drv-011): the per-repo defaults editor. Since drvweb-032 it
+     lives on the codebase show page (/codebases/{id}); the attempt page shows the
+     read-only repo-settings-summary below instead. It reuses provenance's inline-edit mechanics (a Save-buttonless form that
      posts on any child's change/Enter, outerHTML-swapping itself, with a Saved flash).
      The scope note makes the broader blast radius explicit — this writes the global
      config.json, so a change applies to EVERY attempt on the repo, not just this one.
@@ -633,12 +634,12 @@
      the resolution chain reads at a glance. Saved is set only on the successful-save
      response, after the swap. */}}
 {{define "repo-settings-panel"}}<section class="provenance repo-settings" id="repo-settings" data-testid="repo-settings">
-  <p class="repo-settings-scope" data-testid="repo-settings-scope">Repo defaults — applies to <strong>all attempts</strong> on <code>{{.Attempt.Repo}}</code>.</p>
+  <p class="repo-settings-scope" data-testid="repo-settings-scope">Repo defaults — applies to <strong>all attempts</strong> on <code>{{.Repo}}</code>.</p>
   {{if not .HasRepo}}
-  <p class="provenance-callout" data-testid="repo-settings-disabled">This attempt records no <code>repo</code>, so there is nothing to key per-repo settings on. Set a <code>repo</code> in provenance first.</p>
+  <p class="provenance-callout" data-testid="repo-settings-disabled">No <code>repo</code> path, so there is nothing to key per-repo settings on.</p>
   {{else}}
   <form class="provenance-table" data-testid="repo-settings-form"
-    hx-post="/ticket/{{.Attempt.Ticket}}/{{.Attempt.ID}}/repo-settings"
+    hx-post="{{.Action}}"
     hx-trigger="change, submit" hx-target="#repo-settings" hx-swap="outerHTML">
     <div class="provenance-row">
       <span class="provenance-key">remote<span class="repo-settings-info" tabindex="0" role="note"
@@ -684,6 +685,26 @@
     </div>
     {{if .Saved}}<span class="provenance-saved" data-testid="repo-settings-saved" role="status">saved ✓</span>{{end}}
   </form>
+  {{end}}
+</section>{{end}}
+
+{{/* repo-settings-summary (drvweb-032): the attempt page's read-only view of its
+     repo's defaults, with a link to the codebase page that hosts the editor. With no
+     repo recorded there is no codebase to link to. */}}
+{{define "repo-settings-summary"}}<section class="provenance repo-settings repo-settings-summary" id="repo-settings" data-testid="repo-settings-summary">
+  {{if not .Panel.HasRepo}}
+  <p class="provenance-callout" data-testid="repo-settings-disabled">This attempt records no <code>repo</code>, so it has no codebase and no repo settings. Set a <code>repo</code> in provenance first.</p>
+  {{else}}
+  <p class="repo-settings-scope">Repo defaults for <code>{{.Panel.Repo}}</code> — read-only here.</p>
+  <dl class="provenance-table">
+    <div class="provenance-row"><dt class="provenance-key">remote</dt><dd class="provenance-value" data-testid="repo-settings-summary-remote">{{if .Panel.Remote}}{{.Panel.Remote}}{{else}}<span class="muted">{{.Panel.RemoteHint}}</span>{{end}}</dd></div>
+    <div class="provenance-row"><dt class="provenance-key">branch</dt><dd class="provenance-value" data-testid="repo-settings-summary-branch">{{if .Panel.Branch}}{{.Panel.Branch}}{{else}}<span class="muted">unset</span>{{end}}</dd></div>
+    <div class="provenance-row"><dt class="provenance-key">test rung</dt><dd class="provenance-value" data-testid="repo-settings-summary-rung">{{if .Panel.Rung}}{{.Panel.Rung}}{{else}}<span class="muted">unset</span>{{end}}</dd></div>
+    <div class="provenance-row"><dt class="provenance-key">review env</dt><dd class="provenance-value" data-testid="repo-settings-summary-review-env">{{if .Panel.ReviewEnv}}{{.Panel.ReviewEnv}}{{else}}<span class="muted">unset</span>{{end}}</dd></div>
+    <div class="provenance-row"><dt class="provenance-key">overlay</dt><dd class="provenance-value" data-testid="repo-settings-summary-overlay">{{if .Panel.Overlay}}{{.Panel.Overlay}}{{else}}<span class="muted">unset</span>{{end}}</dd></div>
+    <div class="provenance-row"><dt class="provenance-key">overlay_dir</dt><dd class="provenance-value" data-testid="repo-settings-summary-overlay-dir">{{if .Panel.OverlayDir}}{{.Panel.OverlayDir}}{{else}}<span class="muted">unset</span>{{end}}</dd></div>
+  </dl>
+  <a class="topbar-link" data-testid="repo-settings-codebase-link" href="{{.Codebase.Href}}">{{if .Codebase.OK}}Edit on the codebase page ({{.Codebase.ID}}) →{{else}}Edit on the codebases page →{{end}}</a>
   {{end}}
 </section>{{end}}
 

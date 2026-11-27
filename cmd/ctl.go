@@ -14,14 +14,12 @@ import (
 
 	"github.com/Dawil/draiver/internal/agent"
 	"github.com/Dawil/draiver/internal/agent/claudecode"
-	"github.com/Dawil/draiver/internal/attempt"
 	"github.com/Dawil/draiver/internal/completion"
 	"github.com/Dawil/draiver/internal/config"
 	"github.com/Dawil/draiver/internal/gate"
 	"github.com/Dawil/draiver/internal/handbook"
 	"github.com/Dawil/draiver/internal/project"
 	"github.com/Dawil/draiver/internal/reconcile"
-	"github.com/Dawil/draiver/internal/store"
 	"github.com/Dawil/draiver/internal/streamlog"
 )
 
@@ -109,7 +107,7 @@ var ctlUpCmd = &cobra.Command{
 }
 
 var ctlStartCmd = &cobra.Command{
-	Use:   "start <ticket[@attempt]>",
+	Use:   "start <ticket[@attempt]|codebase-id[@n]>",
 	Short: "Hand an attempt to a running `ctl up` to bring up in the background",
 	Long: "start hands one attempt off to a running `ctl up` supervisor, which brings " +
 		"it up in the background — resuming the recorded session, or spawning a fresh " +
@@ -130,6 +128,9 @@ var ctlStartCmd = &cobra.Command{
 		}
 		out := cmd.OutOrStdout()
 		if ctlStartNewAttempt {
+			if err := refuseNewInvestigationAttempt(ticket, "start --new-attempt"); err != nil {
+				return err
+			}
 			res, err := r.StartNewAttempt(ticket, att)
 			if err != nil {
 				return err
@@ -151,7 +152,7 @@ var ctlStartCmd = &cobra.Command{
 }
 
 var ctlStopCmd = &cobra.Command{
-	Use:   "stop <ticket[@attempt]>",
+	Use:   "stop <ticket[@attempt]|codebase-id[@n]>",
 	Short: "Checkpoint and reap an attempt's session, keeping its id + log for a later resume",
 	Long: "stop ends an attempt's session and holds the attempt so it is not auto-resumed.\n\n" +
 		"When a running `ctl up` owns the session, stop hands the stop to it: the supervisor " +
@@ -199,7 +200,7 @@ func stopMessage(ticket, att string, res reconcile.StopResult) string {
 }
 
 var ctlRestartCmd = &cobra.Command{
-	Use:   "restart <ticket[@attempt]>",
+	Use:   "restart <ticket[@attempt]|codebase-id[@n]>",
 	Short: "Reap, flush to a chosen depth, and hand the attempt to `ctl up` to bring back up",
 	Long: "restart reaps the current session, flushes volatile state to a chosen depth, then " +
 		"hands the attempt off to a running `ctl up` to bring back up in the background — the " +
@@ -224,6 +225,11 @@ var ctlRestartCmd = &cobra.Command{
 			return err
 		}
 		level := restartLevel()
+		if level == reconcile.FlushAttempt {
+			if err := refuseNewInvestigationAttempt(ticket, "restart --new-attempt"); err != nil {
+				return err
+			}
+		}
 		res, err := r.Restart(cmd.Context(), ticket, att, level)
 		if err != nil {
 			return err
@@ -264,7 +270,7 @@ func restartLevel() reconcile.FlushLevel {
 }
 
 var ctlStatusCmd = &cobra.Command{
-	Use:   "status [ticket[@attempt]]",
+	Use:   "status [ticket[@attempt]|codebase-id[@n]]",
 	Short: "Live view per attempt (Done hidden by default; --all shows them): control state, session pid, model, tokens/$ and context-window %",
 	Long: "status prints one row per attempt from the reconciler snapshot — control " +
 		"state, session pid, enabled/desired, model, context-window fill and cost.\n\n" +
@@ -338,7 +344,7 @@ var ctlStatusCmd = &cobra.Command{
 }
 
 var ctlLogsCmd = &cobra.Command{
-	Use:   "logs <ticket[@attempt]>",
+	Use:   "logs <ticket[@attempt]|codebase-id[@n]>",
 	Short: "Read an attempt's session stream — human-readable by default, raw stream-json with --json; -f follows",
 	Long: "logs renders an attempt's recorded session stream for a human by default: " +
 		"assistant prose, tool calls, tool errors, permission prompts, usage/cost and " +
@@ -386,35 +392,6 @@ func newCtlTarget(arg string) (*reconcile.Reconciler, string, string, error) {
 		return nil, "", "", err
 	}
 	return r, ticket, att, nil
-}
-
-// resolveTarget parses a `ticket[@attempt]` argument into a ticket and a
-// resolved attempt id. An explicit @attempt suffix wins; otherwise the attempt
-// falls back to --attempt / $DRAIVER_ATTEMPT / the ticket's latest. Both the
-// ticket and the attempt must exist.
-//
-// It is the shared `ticket[@attempt]` parser across the CLI (ctl start/enable/…,
-// archive, attempt, park) — not ctl-specific despite its origin, hence the neutral
-// name (drv-031).
-func resolveTarget(root store.Root, arg string) (string, string, error) {
-	ticket, att := arg, ""
-	if i := strings.IndexByte(arg, '@'); i >= 0 {
-		ticket, att = arg[:i], arg[i+1:]
-	}
-	if !root.Exists(ticket) {
-		return "", "", fmt.Errorf("ticket %q not found under %s", ticket, root.Dir)
-	}
-	if att == "" {
-		var err error
-		if att, err = resolveAttempt(root, ticket); err != nil {
-			return "", "", err
-		}
-	}
-	att = attempt.Canonical(root, ticket, att) // `@1` → 0001 (drv-071)
-	if !root.AttemptExists(ticket, att) {
-		return "", "", fmt.Errorf("attempt %s/%s not found", ticket, att)
-	}
-	return ticket, att, nil
 }
 
 // contextGauge renders the live context-window fill: an absolute token count and,

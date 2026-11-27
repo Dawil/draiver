@@ -18,7 +18,7 @@ import (
 // explicitly opted in. This is systemd's enable/disable: in-fleet vs parked.
 
 var ctlEnableCmd = &cobra.Command{
-	Use:   "enable <ticket[@attempt]>",
+	Use:   "enable <ticket[@attempt]|codebase-id[@n]>",
 	Short: "Opt an attempt into daemon supervision (`ctl up` will spawn a session for it)",
 	Long: "enable records that an attempt should join the supervised fleet: once it is " +
 		"both Running and enabled, `ctl up` brings up a session for it in an isolated " +
@@ -59,7 +59,7 @@ func enableNow(cmd *cobra.Command, arg string) error {
 }
 
 var ctlDisableCmd = &cobra.Command{
-	Use:   "disable <ticket[@attempt]>",
+	Use:   "disable <ticket[@attempt]|codebase-id[@n]>",
 	Short: "Park an attempt: `ctl up` will not spawn a session for it (retires a live one)",
 	Long: "disable records that an attempt should leave the supervised fleet. `ctl up` " +
 		"stops auto-spawning a session for it, and retires one it currently supervises " +

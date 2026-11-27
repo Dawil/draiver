@@ -7,6 +7,10 @@
 #   EVALS_REPEAT=N         repeats per case (config default: 5)
 #   EVALS_FILTER=k=v       only cases whose metadata matches, e.g. kind=knowledge, ticket=drv-059,
 #                          weight=light (everything but the heavy E1)
+#   DRAIVER_SELECT=<re>    only cases whose description matches the regex (promptfoo
+#                          --filter-pattern), e.g. "task E3" or "drv-063". Set by
+#                          `draiver test evals --only --select <re>` (drv-074); it combines
+#                          with EVALS_FILTER (AND).
 #   EVALS_REF=<rev>        evaluate the agent context at <rev> instead of HEAD
 #   EVALS_MODEL=<model>    agent model (default: the claude CLI's default)
 #   EVALS_GRADER_MODEL=<m> llm-rubric grader model (default: haiku)
@@ -32,6 +36,7 @@ set -- eval -c promptfooconfig.yaml --no-cache --no-write --no-share --no-table 
   -o "$art/report.json" "$art/report.html"
 [ -n "${EVALS_REPEAT:-}" ] && set -- "$@" --repeat "$EVALS_REPEAT"
 [ -n "${EVALS_FILTER:-}" ] && set -- "$@" --filter-metadata "$EVALS_FILTER"
+[ -n "${DRAIVER_SELECT:-}" ] && set -- "$@" --filter-pattern "$DRAIVER_SELECT"
 
 node_modules/.bin/promptfoo "$@"
 rc=$?
