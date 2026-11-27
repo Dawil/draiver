@@ -77,8 +77,7 @@ spec into a diff. An investigation turns a codebase's history (session logs,
 escalation resolutions, review feedback and metrics) into **proposals**:
 in-repo interventions, each paired with an eval, that would stop the human
 repeating themselves. Proposals and the rule for finishing an investigation
-come with drv-072. Until then an investigation can be created and run but
-can't finish.
+(drv-072) are described under [Proposals](#proposals).
 
 An investigation runs, can need the human, produces something and ends, so it
 **is** an attempt. It reuses the attempt's log, hash chain, transcript,
@@ -92,6 +91,7 @@ worktree, park/escalate, fork and metrics. What's different is kept small:
 | created by | `draiver new`, `draiver attempt new` | `draiver investigation new` only |
 | system-prompt append | the ticket handbook (or `append_system_prompt_file`) | the investigation protocol |
 | deliverable | a diff, claimed with `review` | proposals (drv-072). The worktree is for throwaway experiments only |
+| Done when | a `done` event (landed / closed) | it has at least one proposal and every proposal is settled |
 | in `draiver metrics --codebase` | yes | no: it reads the codebase's history rather than changing it, and it snapshots this aggregate |
 
 ### Creating one
@@ -167,3 +167,75 @@ contains no per-investigation data, so it caches as a shared prefix. It covers:
   failing to passing (drv-074);
 - that the deliverable is proposals, not a diff, and that the worktree is for
   throwaway experiments.
+
+### Proposals
+
+An investigation's deliverable is a set of recommended tickets: **proposals**
+(drv-072). draiver avoids coupling to Jira, GitHub or Forgejo, so a proposal never
+creates a ticket anywhere by itself. It lives on the investigation's own log under a
+**provisional title** until a human settles it. Nothing is written outside the data
+root and no forge is called.
+
+```
+draiver propose "<provisional title>" --body <file|->     # the agent, in its session
+draiver propose --none --body <file|->                     # "no intervention recommended, because …"
+draiver propose "<title>" --body … --supersedes <proposal> # revise an unsettled proposal
+draiver proposal withdraw <proposal> [--reason …]          # retract an unsettled proposal
+draiver proposal ls [<codebase-id>[@<n>]] [--json]         # one investigation, a codebase, or all
+draiver proposal accept <proposal>                         # a human
+draiver proposal reject <proposal> [--reason …]            # a human
+```
+
+- **Body.** Free text: what to change, why (citing the touches, transcripts or
+  metrics behind it), and the targeted eval(s) expected to go from failing to
+  passing. There are deliberately no intervention categories or types.
+- **Which investigation.** `propose` and `withdraw` default to the supervised
+  session's own attempt; outside one, pass `--investigation <codebase-id>@<n>`.
+  Either must be an investigation.
+- **IDs.** A proposal is `<codebase-id>@<n>#<k>`, where `k` is the seq of its
+  `proposal` event: draiver-assigned, stable, and readable with `draiver recall
+  <codebase-id>@<n> <k>`. Never a forge ID. `#<k>` alone works where the
+  investigation is already known.
+- **Null proposal.** `--none` records a proposal headed `No intervention
+  recommended`, whose body says why. It is settled like any other, so a finished
+  investigation that found nothing can be told apart from one that hasn't
+  finished. Accepting it agrees nothing needs doing.
+- **Accept is a state.** `proposal accept` settles a proposal; nothing else is
+  needed for the Done rule. For a non-null proposal it is completed by `draiver
+  new <ID> --from-proposal <proposal>` (drv-073), which creates the real ticket
+  and gives it its ID. `accept` prints that next step.
+- **Settling is human.** `accept` and `reject` refuse an `agent:*` actor, so an
+  investigation can't settle its own recommendations. A proposal can be settled,
+  withdrawn or superseded once: a settled one refuses another verdict, a
+  withdrawal or a revision.
+- **Reasons.** A rejection's `--reason` (and a withdrawal's) is recorded in the
+  event body and shown by `proposal ls`.
+
+The events, all on the investigation's hash-chained log (so `draiver audit`
+verifies them like any other):
+
+| event | written by | carries |
+|---|---|---|
+| `proposal` | `propose` | first line: the provisional title; then the body. `outcome: none` for a null proposal; `supersedes: [k]` when it revises one |
+| `proposal-accept` | `proposal accept` | `refs: [k]` |
+| `proposal-reject` | `proposal reject` | `refs: [k]`; the reason beneath the headline |
+| `proposal-withdraw` | `proposal withdraw` | `refs: [k]`, `supersedes: [k]`; the optional reason |
+
+A superseded or withdrawn proposal leaves the brief's live index (it is retired
+with `supersedes`) but stays on the log; `proposal ls` still lists it with its
+status.
+
+#### The done rule
+
+An investigation is **Done when it has at least one live proposal and every live
+proposal is settled** (accepted or rejected). Withdrawn and superseded proposals
+don't count. So:
+
+- no proposals → not Done (an investigation that hasn't reported can't finish);
+- some proposals unsettled → not Done;
+- every proposal settled, including a single settled null proposal → Done.
+
+This is the derived state (`project.LoadAttempt`), so the board, `status`, `proposal
+ls` and the reconciler all see it. An investigation's Done comes only from this
+rule: a `done` event on its log is ignored. A new proposal after it is Done
+reopens it.
