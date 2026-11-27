@@ -167,3 +167,18 @@ func TestRenameAndAdd(t *testing.T) {
 		t.Errorf("add = %+v, %v", c, err)
 	}
 }
+
+// TestRenameRefusedWithInvestigations (drv-071): investigations live under
+// <data>/<codebase-id>/ and are addressed by the ID, so a rename would orphan them.
+func TestRenameRefusedWithInvestigations(t *testing.T) {
+	root := store.Root{Dir: t.TempDir()}
+	if _, _, err := Sync(root, []string{"/x/app"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.EnsureTicketDir("cb-app"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Rename(root, "cb-app", "cb-other"); err == nil || !strings.Contains(err.Error(), "investigations") {
+		t.Fatalf("rename of a codebase with investigations = %v, want a refusal naming them", err)
+	}
+}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/Dawil/draiver/internal/agent"
 	"github.com/Dawil/draiver/internal/agent/claudecode"
+	"github.com/Dawil/draiver/internal/attempt"
 	"github.com/Dawil/draiver/internal/completion"
 	"github.com/Dawil/draiver/internal/config"
 	"github.com/Dawil/draiver/internal/gate"
@@ -409,6 +410,7 @@ func resolveTarget(root store.Root, arg string) (string, string, error) {
 			return "", "", err
 		}
 	}
+	att = attempt.Canonical(root, ticket, att) // `@1` → 0001 (drv-071)
 	if !root.AttemptExists(ticket, att) {
 		return "", "", fmt.Errorf("attempt %s/%s not found", ticket, att)
 	}

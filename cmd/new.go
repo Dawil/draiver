@@ -67,6 +67,11 @@ the imported frontmatter do (ambiguous). A rejected new writes nothing.`,
 		if err != nil {
 			return err
 		}
+		// An investigation's container is a codebase ID, made only by `draiver
+		// investigation new` (drv-071); `new` can't mint one.
+		if ticketType == project.TypeInvestigation {
+			return fmt.Errorf("--type %s is not a ticket type: run `draiver investigation new <codebase-id|path>`", ticketType)
+		}
 		// Build (and validate the title of) the spec, and validate --repo, before
 		// any side effect: a rejected `new` must leave no orphan ticket dir behind.
 		spec, err := buildSpec(id, ticketType)

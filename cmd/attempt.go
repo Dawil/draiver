@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/Dawil/draiver/internal/attempt"
+	"github.com/Dawil/draiver/internal/investigation"
 	"github.com/Dawil/draiver/internal/project"
 	"github.com/Dawil/draiver/internal/repo"
 )
@@ -43,6 +44,11 @@ var attemptNewCmd = &cobra.Command{
 		}
 		if !root.Exists(id) {
 			return fmt.Errorf("ticket %q not found under %s", id, root.Dir)
+		}
+		// An investigation container holds investigations only (drv-071): each needs
+		// its framing and metrics snapshot, which only `investigation new` records.
+		if investigation.IsContainer(root, id) {
+			return fmt.Errorf("%s holds investigations of a codebase: run `draiver investigation new %s` instead", id, id)
 		}
 		if attemptFrom != "" && !root.AttemptExists(id, attemptFrom) {
 			return fmt.Errorf("--from attempt %s/%s not found", id, attemptFrom)

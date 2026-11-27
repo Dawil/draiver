@@ -333,6 +333,11 @@ func Rename(root store.Root, from, to string) (Codebase, error) {
 			out = c
 			return nil
 		}
+		// Investigations (drv-071) are stored under <data>/<codebase-id>/ and
+		// addressed by the ID, so renaming would orphan them.
+		if root.Exists(c.ID) {
+			return fmt.Errorf("codebase %s can't be renamed: it has investigations under %s, addressed %s@<n>", c.ID, root.TicketDir(c.ID), c.ID)
+		}
 		if err := ValidateID(root, to); err != nil {
 			return err
 		}

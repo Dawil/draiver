@@ -3,7 +3,7 @@
 A **codebase** is a local repo path that attempts target, plus an ID that draiver
 stores for it (drv-069). Later tickets attach things to it: a show page
 (drvweb-032), a touch-rate metric (drv-070) and investigations (drv-071), which
-are addressed `<codebase-id>@<n>`.
+are addressed `<codebase-id>@<n>` (see [Investigations](#investigations)).
 
 This is not the `type: codebase` belief-ledger *ticket* (drv-037). That is a
 ticket type, which drv-075 retires.
@@ -69,3 +69,101 @@ draiver codebase rename <id|path> <new-id>
 
 `--json` prints `[{"id", "path", "attempts"}]` for `ls` and one object for
 `show`. `attempts` counts the attempt directories that record the path.
+
+## Investigations
+
+An **investigation** (drv-071) is the inverse of an attempt. An attempt turns a
+spec into a diff. An investigation turns a codebase's history (session logs,
+escalation resolutions, review feedback and metrics) into **proposals**:
+in-repo interventions, each paired with an eval, that would stop the human
+repeating themselves. Proposals and the rule for finishing an investigation
+come with drv-072. Until then an investigation can be created and run but
+can't finish.
+
+An investigation runs, can need the human, produces something and ends, so it
+**is** an attempt. It reuses the attempt's log, hash chain, transcript,
+worktree, park/escalate, fork and metrics. What's different is kept small:
+
+| | ticket attempt | investigation |
+|---|---|---|
+| address | `<ticket>@<n>` | `<codebase-id>@<n>` |
+| stored at | `<data>/<ticket>/attempts/<n>/` | `<data>/<codebase-id>/attempts/<n>/` |
+| type (container `spec.md`) | `ticket` (default) | `investigation` |
+| created by | `draiver new`, `draiver attempt new` | `draiver investigation new` only |
+| system-prompt append | the ticket handbook (or `append_system_prompt_file`) | the investigation protocol |
+| deliverable | a diff, claimed with `review` | proposals (drv-072). The worktree is for throwaway experiments only |
+| in `draiver metrics --codebase` | yes | no: it reads the codebase's history rather than changing it, and it snapshots this aggregate |
+
+### Creating one
+
+```
+draiver investigation new <codebase-id|path> [--title "question"] [--spec framing.md]
+                                             [--tool …] [--model …] [--base …]
+```
+
+- The argument is a codebase ID or a repo path. A path that isn't registered yet
+  is registered first, as `attempt new --repo` does.
+- Investigations are numbered per codebase: `cb-app@1`, then `cb-app@2`, … On disk
+  the attempt ids are zero-padded (`0001`), as for tickets. Any target that takes
+  `ticket@attempt` maps an all-digit attempt to its padded id, so `cb-app@1` and
+  `cb-app@0001` are the same investigation.
+- Nothing starts an investigation automatically. It is run headless by `ctl
+  start <codebase-id>@<n>` like any attempt (the control plane resolving these is
+  drvctl-063), and the human talks to it with `draiver fork`.
+
+### The creation event
+
+The investigation's genesis `created` event records what it was asked and what it
+saw, so its conclusions can be read against them:
+
+- **Framing**: the optional `--title` (also the event's headline,
+  `Investigation cb-app@1 started: <title>`) and the contents of `--spec`.
+- **Metrics snapshot**: a summary line in the body, with the full report as the
+  event's artefact `metrics-snapshot.json`:
+
+  ```
+  {"taken", "codebase": {"id", "path"},
+   "touch_rate": null, "touch_rate_note",      # drv-070's touch rate, once it exists
+   "metrics": <draiver metrics --codebase PATH --stored --json>,
+   "metrics_error"}                            # set instead of metrics when it failed
+  ```
+
+  The snapshot reads stored metrics only and never computes, so creation is
+  cheap. If the report can't be built (the path isn't a git working tree, say),
+  the reason is recorded and the investigation is still created.
+
+`draiver recall <codebase-id>@<n> 1` shows the event in full.
+
+### The container
+
+`<data>/<codebase-id>/spec.md` is written by the first `investigation new` on a
+codebase, with `type: investigation`. It isn't a unit of work. It only marks
+every attempt under it as an investigation. Because the `cb-` prefix is reserved,
+no ticket can take that directory. Some refusals keep the container consistent:
+
+- `draiver attempt new <codebase-id>` is refused. Use `investigation new`, which
+  records the framing and snapshot.
+- `draiver new --type investigation` is refused.
+- `draiver codebase rename` is refused for a codebase that has investigations,
+  because they are stored and addressed under its ID.
+
+On the board an investigation shows as an ordinary attempt card. Its own web UI
+comes with drvweb-033 and drvweb-034. `codebase ls` counts its attempts
+alongside the codebase's ticket attempts.
+
+### The investigation prompt
+
+When the daemon brings an investigation's session up, it passes the
+investigation protocol (`internal/handbook/investigation.md`) as the agent's
+`--append-system-prompt`, in place of the ticket handbook. Like the handbook, it
+contains no per-investigation data, so it caches as a shared prefix. It covers:
+
+- what an investigation is for;
+- how to mine history: `draiver metrics --codebase` (with `--by file|command`),
+  `ctl logs`, and escalation, resolution, review and gotcha text;
+- why in-repo context (AGENTS.md lines, comments, docs, CLI error messages,
+  validation hooks) is preferred over shadow knowledge;
+- that each intervention is paired with a targeted eval that should flip from
+  failing to passing (drv-074);
+- that the deliverable is proposals, not a diff, and that the worktree is for
+  throwaway experiments.

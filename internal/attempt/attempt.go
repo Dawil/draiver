@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -98,6 +100,15 @@ type New struct {
 	// It is validated (ValidateName) before any side effect and must not collide
 	// with an existing attempt. Empty → auto-number exactly as before.
 	Name string
+
+	// Body, when non-nil, builds the genesis "created" event's body from the
+	// allocated id, replacing the default "Attempt 0001 started (tool: …)". An
+	// investigation (drv-071) uses it so its creation event itself records the
+	// framing and the codebase metrics snapshot.
+	// Artefacts are files written under the attempt's artefacts/ dir (name →
+	// content) before the genesis event, which points at them.
+	Body      func(id string) string
+	Artefacts map[string][]byte
 }
 
 // ErrRepoRequired is returned by Create when asked to mint an attempt with no
@@ -212,8 +223,18 @@ func Create(root store.Root, ticket string, n New) (Meta, error) {
 		if err := writeMeta(root, m); err != nil {
 			return Meta{}, err
 		}
+		var artefacts []string
+		for name, data := range n.Artefacts {
+			if err := os.WriteFile(filepath.Join(root.ArtefactsDir(ticket, id), name), data, 0o644); err != nil {
+				return Meta{}, fmt.Errorf("attempt: write artefact %s: %w", name, err)
+			}
+			artefacts = append(artefacts, name)
+		}
+		sort.Strings(artefacts)
 		body := fmt.Sprintf("Attempt %s started", id)
-		if n.Tool != "" {
+		if n.Body != nil {
+			body = n.Body(id)
+		} else if n.Tool != "" {
 			body += " (tool: " + n.Tool
 			if n.Model != "" {
 				body += ", model: " + n.Model
@@ -221,7 +242,7 @@ func Create(root store.Root, ticket string, n New) (Meta, error) {
 			body += ")"
 		}
 		if _, err := ticketlog.Append(root, ticket, id, event.Event{
-			Type: "created", Actor: n.Actor, TS: ts, Body: body,
+			Type: "created", Actor: n.Actor, TS: ts, Body: body, Artefacts: artefacts,
 		}); err != nil {
 			return Meta{}, err
 		}
@@ -268,6 +289,33 @@ func LoadMeta(root store.Root, ticket, id string) (Meta, error) {
 		m.Ticket = ticket
 	}
 	return m, nil
+}
+
+// Canonical maps an attempt address to its on-disk id. An id that exists is
+// returned as is; an all-digit one that doesn't is tried zero-padded, so
+// `cb-draiver@1` (drv-071's investigation address) and `drv-1@1` name attempt 0001.
+// Anything else is returned unchanged for the caller's not-found check.
+func Canonical(root store.Root, ticket, id string) string {
+	if id == "" || root.AttemptExists(ticket, id) {
+		return id
+	}
+	n, err := strconv.Atoi(id)
+	if err != nil || n <= 0 || strings.TrimLeft(id, "0123456789") != "" {
+		return id
+	}
+	if padded := fmt.Sprintf("%04d", n); root.AttemptExists(ticket, padded) {
+		return padded
+	}
+	return id
+}
+
+// Short is the inverse shorthand: an auto-numbered id without its zero padding
+// (0001 → 1), and any other id unchanged.
+func Short(id string) string {
+	if n, err := strconv.Atoi(id); err == nil && n > 0 && strings.TrimLeft(id, "0123456789") == "" {
+		return strconv.Itoa(n)
+	}
+	return id
 }
 
 func nextID(root store.Root, ticket string) (string, error) {
