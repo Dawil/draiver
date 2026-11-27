@@ -11,8 +11,10 @@ import (
 	"github.com/Dawil/draiver/internal/attempt"
 	"github.com/Dawil/draiver/internal/audit"
 	"github.com/Dawil/draiver/internal/codebase"
+	"github.com/Dawil/draiver/internal/event"
 	"github.com/Dawil/draiver/internal/investigation"
 	"github.com/Dawil/draiver/internal/project"
+	"github.com/Dawil/draiver/internal/proposal"
 	"github.com/Dawil/draiver/internal/store"
 	"github.com/Dawil/draiver/internal/ticketlog"
 )
@@ -113,5 +115,46 @@ func TestCreateRefusesForeignContainer(t *testing.T) {
 	}
 	if investigation.IsContainer(root, "cb-app") {
 		t.Fatal("a plain ticket is reported as an investigation container")
+	}
+}
+
+// TestInvestigationDoneFollowsProposals (drv-072): an investigation's derived
+// state is Done only when it has a proposal and every live one is settled; a
+// stray `done` event does not finish it.
+func TestInvestigationDoneFollowsProposals(t *testing.T) {
+	root := store.Root{Dir: t.TempDir()}
+	c := newInv(t, root, "", "")
+	state := func() project.State {
+		t.Helper()
+		a, err := project.LoadAttempt(root, c.Codebase, c.Attempt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a.State
+	}
+	app := func(e event.Event) event.Event {
+		t.Helper()
+		w, err := ticketlog.Append(root, c.Codebase, c.Attempt, e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	app(event.Event{Type: "done", Actor: "human:t", Body: "stray"})
+	if s := state(); s == project.Done {
+		t.Fatalf("no proposals: state %s, want not Done", s)
+	}
+	p := app(event.Event{Type: proposal.TypeProposal, Actor: "agent:x", Body: proposal.ProposalBody("Add a line", "why")})
+	n := app(event.Event{Type: proposal.TypeProposal, Actor: "agent:x", Outcome: proposal.OutcomeNone, Body: proposal.ProposalBody(proposal.NullTitle, "why not")})
+	app(event.Event{Type: proposal.TypeAccept, Actor: "human:t", Refs: []int{p.Seq}})
+	if s := state(); s == project.Done {
+		t.Fatalf("one unsettled: state %s, want not Done", s)
+	}
+	app(event.Event{Type: proposal.TypeReject, Actor: "human:t", Refs: []int{n.Seq}})
+	if s := state(); s != project.Done {
+		t.Fatalf("all settled: state %s, want Done", s)
+	}
+	if res, _ := audit.VerifyAttempt(root, c.Codebase, c.Attempt); !res.OK {
+		t.Fatalf("audit: %s", res.Reason)
 	}
 }
