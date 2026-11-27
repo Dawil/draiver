@@ -227,12 +227,14 @@ func Framing(ledger, title string, beliefs []Belief) string {
 	fmt.Fprintf(&b, "Starting input: the live beliefs of codebase ledger %s, migrated when the belief store "+
 		"was retired (drv-075). Codebase knowledge belongs in the repo: AGENTS.md, docs, code comments, "+
 		"CLI errors, hooks.\n\n", name)
-	b.WriteString("For each belief below, propose either **promoting** it into the repo (say where, and what " +
-		"the change is) or **dropping** it (stale, wrong, or not worth carrying), with the evidence for your call. " +
+	b.WriteString("For each belief below, decide whether to **promote** it into the repo (say where, and what " +
+		"the change is) or **drop** it (stale, wrong, or not worth carrying), with the evidence for your call. " +
+		"Raise each promotion with `draiver propose`; if nothing is worth promoting, record that with " +
+		"`draiver propose --none`. " +
 		"The ledger's full log is still readable: `draiver recall " + ledger + "@<attempt> --all`.\n\n")
 	fmt.Fprintf(&b, "### Live beliefs (%d)\n", len(beliefs))
 	if len(beliefs) == 0 {
-		b.WriteString("\nNone: the ledger held no live beliefs. Propose nothing unless the codebase's history suggests otherwise.\n")
+		b.WriteString("\nNone: the ledger held no live beliefs. Record `draiver propose --none` unless the codebase's history suggests otherwise.\n")
 	}
 	for i, f := range beliefs {
 		fmt.Fprintf(&b, "\n#### %d. %s %s@%s #%d", i+1, f.Type, ledger, f.Attempt, f.Seq)

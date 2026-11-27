@@ -51,6 +51,13 @@ var (
 	testFocusName string
 )
 
+// testSelect is an opaque, advisory selector for any rung (drv-074): draiver never
+// interprets it, only exports it verbatim to the rung's run: as $DRAIVER_SELECT, and
+// the rung decides what it means (draiver's own evals rung maps it to promptfoo's
+// --filter-pattern). A rung that ignores it simply runs in full. A selected run is a
+// focused run: only RUNG runs, nothing is recorded or captured, --log/--detach refused.
+var testSelect string
+
 // focusEnv returns the $DRAIVER_FOCUS_* assignments for the set focus flags, or nil
 // when the run is not focused.
 func focusEnv() []string {
@@ -63,6 +70,11 @@ func focusEnv() []string {
 	}
 	if v := strings.TrimSpace(testFocusName); v != "" {
 		env = append(env, "DRAIVER_FOCUS_NAME="+v)
+	}
+	// The selector passes through unchanged — not even trimmed; only an empty or
+	// all-whitespace value counts as "no selector".
+	if strings.TrimSpace(testSelect) != "" {
+		env = append(env, pyramid.SelectEnvVar+"="+testSelect)
 	}
 	return env
 }
@@ -90,7 +102,12 @@ var testCmd = &cobra.Command{
 		"--tags/--dir/--name focus a BDD rung on part of its suite while you iterate\n" +
 		"(e.g. `draiver test acceptance --tags @drv-046`): only RUNG runs, with\n" +
 		"$DRAIVER_FOCUS_TAGS/_DIR/_NAME exported for the repo's runner, and nothing is\n" +
-		"recorded or captured — the review gate needs the full suite.",
+		"recorded or captured — the review gate needs the full suite.\n" +
+		"\n" +
+		"--select S targets any rung at part of its work (e.g. `draiver test evals\n" +
+		"--only --select E3`): S is exported verbatim as $DRAIVER_SELECT and the rung\n" +
+		"decides what it means — draiver never interprets it, and a rung that ignores it\n" +
+		"runs in full. Like --tags, only RUNG runs and nothing is recorded or captured.",
 	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		ctx := cmd.Context()
@@ -111,7 +128,7 @@ var testCmd = &cobra.Command{
 		// partial suite as the rung's green, and --detach lands a result the gate reads.
 		focus := focusEnv()
 		if len(focus) > 0 && (testLog || testDetach) {
-			return fmt.Errorf("--tags/--dir/--name focus a run on part of the suite, which can never be a gate result: drop --log/--detach (the review gate needs the full suite — climb with `draiver test --log` or `draiver test --detach`)")
+			return fmt.Errorf("--tags/--dir/--name/--select focus a run on part of the suite, which can never be a gate result: drop --log/--detach (the review gate needs the full suite — climb with `draiver test --log` or `draiver test --detach`)")
 		}
 
 		out := cmd.OutOrStdout()
@@ -578,6 +595,11 @@ func resolvePyramid(ctx context.Context, wd string) (*pyramid.Pyramid, *overlay.
 	if key, err := worktree.Identify(ctx, wd); err == nil {
 		extraEnv = pyramid.TicketEnv(extraEnv, key.Ticket)
 	}
+	// drv-074: $DRAIVER_SELECT is set only by `test --select`, which never records a
+	// result. Blank any value inherited from the caller's shell so a stray export can
+	// never quietly narrow a full climb, a --log run, or a detached gate run; a
+	// selected run appends the real value after this (the last assignment wins).
+	extraEnv = append(extraEnv, pyramid.SelectEnvVar+"=")
 	return p, active, extraEnv, nil
 }
 
@@ -700,6 +722,7 @@ func init() {
 	testCmd.Flags().BoolVar(&testOnly, "only", false, "run and capture exactly RUNG — its own env lifecycle and nothing below it — regardless of lower rungs; captures the report on demand but records no gate result (mutually exclusive with --log)")
 	testCmd.Flags().StringVar(&testFocusTags, "tags", "", "focused run: only scenarios carrying any of these comma-separated tags (exported as $DRAIVER_FOCUS_TAGS); runs only RUNG and records nothing")
 	testCmd.Flags().StringVar(&testFocusDir, "dir", "", "focused run: only the features under this directory, e.g. features/overlays (exported as $DRAIVER_FOCUS_DIR); runs only RUNG and records nothing")
+	testCmd.Flags().StringVar(&testSelect, "select", "", "targeted run: an opaque selector passed verbatim to RUNG's run: as $DRAIVER_SELECT; the rung decides what it means (advisory — a rung may ignore it); runs only RUNG and records nothing")
 	testCmd.Flags().StringVar(&testFocusName, "name", "", "focused run: only scenarios whose name contains this text (exported as $DRAIVER_FOCUS_NAME); runs only RUNG and records nothing")
 	testCmd.Flags().BoolVar(&testDetach, "detach", false, "run the climb out-of-band and land a durable pass/fail result on the attempt's log; returns at once so the session can `park` (drvctl-055)")
 	rootCmd.AddCommand(testCmd)

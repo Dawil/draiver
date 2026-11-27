@@ -18,6 +18,7 @@ pyramid contract every level already has ([`test-pyramid.md`](./test-pyramid.md)
 | `required: false` | Advisory and at the top of the ladder, so a bare `draiver test` never runs it and it never gates review. |
 | `artifacts:` | `evals/_artifacts`, which holds `report.json`, `report.html` and `summary.md`. |
 | `--only` | `draiver test evals --only` runs just this rung, captures the report and records **no** gate result. |
+| `--select` | `draiver test evals --only --select <case>` runs only the matching case(s). draiver passes the selector through as `$DRAIVER_SELECT` without interpreting it, and `run.sh` maps it to promptfoo's `--filter-pattern`. Nothing is recorded or captured (drv-074). |
 
 The pass-rate **threshold lives in the repo**, in `evals/promptfooconfig.yaml`
 (`PROMPTFOO_PASS_RATE_THRESHOLD`, currently 80%). The rung exits non-zero below it.
@@ -122,8 +123,31 @@ EVALS_REPEAT=1 draiver test evals --only        # quick look
 EVALS_FILTER=kind=knowledge draiver test evals --only
 EVALS_FILTER=weight=light draiver test evals --only   # everything but E1
 EVALS_FILTER=ticket=drv-059 draiver test evals --only
+draiver test evals --only --select 'task E3'    # one case (drv-074)
+EVALS_REPEAT=1 draiver test evals --only --select 'three dots'
 sh evals/run.sh                                 # the same, without draiver
+DRAIVER_SELECT='task E3' sh evals/run.sh        # one case, without draiver
 ```
+
+### Running one case: `--select`
+
+`--select <s>` is the pyramid's generic, advisory selector (see
+[`test-pyramid.md`](./test-pyramid.md#targeted-rung-runs---select-and-draiver_select-drv-074)).
+draiver gives it no meaning and exports it as `$DRAIVER_SELECT`. `run.sh` passes it to
+promptfoo as `--filter-pattern`, which keeps only the cases whose `description`
+matches it as a **regular expression**:
+
+- a unique fragment is usually enough: `'task E3'`, `'three dots'`, `'drv-063'`;
+- regex metacharacters count. The descriptions end in `(drv-NNN)`, so escape the
+  parentheses (`'\(drv-061\)'`) or leave them out;
+- a pattern that matches no case runs nothing. Check the row count in `summary.md`;
+- it combines with `EVALS_FILTER` (AND) and `EVALS_REPEAT`.
+
+A selected run is never a gate result. draiver runs only the `evals` rung, appends no
+`test-result`, captures no report into the attempt, and refuses `--log`/`--detach`. The
+report is still written to `evals/_artifacts/` for you to read. That makes it the cheap
+loop for an intervention ticket: select the eval that the intervention should flip,
+then run it before and after (`EVALS_REF`, below).
 
 Other knobs: `EVALS_MODEL` (agent model), `EVALS_GRADER_MODEL` (default `haiku`),
 `EVALS_MAX_BUDGET_USD` (per-case spend cap), `EVALS_E1_UNIT_CMD` (default
@@ -159,7 +183,8 @@ compare `usage`. The result is deterministic, so one run per side is enough.
 Running the suite *from* the parent's checkout also works once the parent has an
 `evals/` tree, but then a ticket that adds its own knowledge check would be compared
 with a different question set. Use `EVALS_FILTER=ticket=<id>` to rerun just the cases a
-ticket targets. With 5 repeats, a swing of one or two passes is noise.
+ticket targets, or `--select <case>` for a single case. With 5 repeats, a swing of one
+or two passes is noise.
 
 **Rough cost**, measured on the drv-065 baseline (main @ `68d0203`, default model,
 concurrency 2): a full default run (6 knowledge + 2 task cases × 5 repeats = 40 rows)

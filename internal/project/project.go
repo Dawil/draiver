@@ -15,6 +15,7 @@ import (
 	"github.com/Dawil/draiver/internal/agent"
 	"github.com/Dawil/draiver/internal/attempt"
 	"github.com/Dawil/draiver/internal/event"
+	"github.com/Dawil/draiver/internal/proposal"
 	"github.com/Dawil/draiver/internal/store"
 	"github.com/Dawil/draiver/internal/ticketlog"
 )
@@ -74,7 +75,7 @@ func NormalizeType(raw string) (string, error) {
 	case retiredLedgerType:
 		return "", ErrLedgerRetired
 	default:
-		return "", fmt.Errorf("unknown ticket type %q: want %q", raw, TypeTicket)
+		return "", fmt.Errorf("unknown ticket type %q: want %q or %q", raw, TypeTicket, TypeInvestigation)
 	}
 }
 
@@ -238,6 +239,27 @@ func Derive(events []event.Event) (State, []event.Event) {
 	default:
 		return Running, open
 	}
+}
+
+// deriveTyped is Derive with the ticket type folded in. An investigation (drv-072) is Done exactly when its proposals say
+// so — at least one live proposal and every live one settled (proposal.Done) — so
+// its log-derived Done is ignored: a stray `done` event can't finish an
+// investigation that has no proposals. Otherwise it follows the ordinary machine.
+func deriveTyped(events []event.Event, ticketType string) (State, []event.Event) {
+	if ticketType != TypeInvestigation {
+		return Derive(events)
+	}
+	kept := make([]event.Event, 0, len(events))
+	for _, e := range events {
+		if e.Type != "done" {
+			kept = append(kept, e)
+		}
+	}
+	state, open := Derive(kept)
+	if proposal.Done(events) {
+		state = Done
+	}
+	return state, open
 }
 
 // Control folds runtime desiredness + liveness into the log-derived control state
@@ -438,7 +460,7 @@ func LoadAttempt(root store.Root, ticket, id string) (Attempt, error) {
 	if err != nil {
 		return Attempt{}, fmt.Errorf("ticket %s: %w", ticket, err)
 	}
-	state, open := Derive(events)
+	state, open := deriveTyped(events, ticketType)
 	return Attempt{
 		Ticket: ticket, ID: id, Title: title, Type: ticketType, Assignee: spec.Assignee,
 		Tool: am.Tool, Model: am.Model, Repo: am.Repo, Base: am.Base,
