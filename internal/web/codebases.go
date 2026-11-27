@@ -13,7 +13,8 @@ import (
 // Codebase pages (drvweb-032): GET /codebases lists every registered codebase
 // (drv-069) and GET /codebases/{id} shows one — its repo settings (the editable
 // panel that used to sit on the attempt page), its attempts, and empty slots later
-// tickets fill (touch rate, drv-070; investigations, drvweb-033).
+// tickets fill (touch rate, drv-070). Its investigations slot is drvweb-033
+// (investigations.go).
 //
 // Both GETs register any repo path an attempt records but the registry lacks,
 // through the gateway (s.gw.SyncCodebases) — the same implicit registration
@@ -56,6 +57,8 @@ type codebaseShowVM struct {
 	Codebase    codebaseRowVM
 	Settings    repoSettingsVM
 	Attempts    []codebaseAttemptVM
+	// Investigations fills the investigations slot (drvweb-033).
+	Investigations investigationsSlotVM
 }
 
 // codebaseHref is the show page's URL for a codebase ID.
@@ -180,9 +183,10 @@ func (s *Server) handleCodebase(w http.ResponseWriter, r *http.Request) {
 	}
 	atts := byPath[codebase.NormalizePath(c.Path)]
 	vm := codebaseShowVM{
-		FaviconHref: s.faviconHref(),
-		Codebase:    codebaseRow(c, atts),
-		Settings:    s.repoSettingsPanel(c.Path, codebaseSettingsAction(c.ID)),
+		FaviconHref:    s.faviconHref(),
+		Codebase:       codebaseRow(c, atts),
+		Settings:       s.repoSettingsPanel(c.Path, codebaseSettingsAction(c.ID)),
+		Investigations: s.investigationsSlot(c.ID),
 	}
 	for _, a := range atts {
 		start := attemptStart(a)

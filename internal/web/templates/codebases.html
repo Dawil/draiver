@@ -53,6 +53,7 @@
   {{paletteVars}}
   <script src="/static/htmx.min.js"></script>
   <script src="/static/favicon.js" defer></script>
+  <script src="/static/forkcopy.js" defer></script>
 </head>
 <body>
   <span id="favicon-poll" hidden hx-get="/favicon-state" hx-trigger="every 3s" hx-swap="none"></span>
@@ -75,17 +76,15 @@
       {{template "repo-settings-panel" .Settings}}
     </section>
 
-    {{/* Slots later tickets fill. Deliberately empty here (drvweb-032). */}}
+    {{/* Slots later tickets fill (drvweb-032): touch rate is drv-070's. */}}
     <div class="codebase-slots">
       <section class="codebase-section codebase-slot" data-testid="codebase-slot-touch-rate">
         <h2>Touch rate</h2>
         <p class="muted">Not shown yet — human touches per landed attempt (drv-070) will appear here.</p>
       </section>
-      <section class="codebase-section codebase-slot" data-testid="codebase-slot-investigations">
-        <h2>Investigations</h2>
-        <p class="muted">Not shown yet — this codebase's investigations (drvweb-033) will be listed here.</p>
-      </section>
     </div>
+
+    {{template "investigations-slot" .Investigations}}
 
     <section class="codebase-section" data-testid="codebase-attempt-list">
       <h2>Attempts</h2>

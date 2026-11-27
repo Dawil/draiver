@@ -253,6 +253,7 @@ func New(root store.Root, opts ...Option) (*Server, error) {
 			"gitPosition":         s.gitPosition,
 			"paletteVars":         paletteVars,
 			"inlineMD":            s.inlineMD,
+			"copyCommand":         copyCommand,
 		}).
 		ParseFS(templatesFS, "templates/*.html")
 	if err != nil {
@@ -315,6 +316,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /codebases", s.handleCodebases)
 	mux.HandleFunc("GET /codebases/{id}", s.handleCodebase)
 	mux.HandleFunc("POST /codebases/{id}/repo-settings", s.handleRepoSettings)
+	mux.HandleFunc("GET /codebases/{id}/investigations/{n}", s.handleInvestigation)
+	mux.HandleFunc("POST /codebases/{id}/investigations/{n}/proposals/{seq}/accept", s.handleProposalTriage("accept"))
+	mux.HandleFunc("POST /codebases/{id}/investigations/{n}/proposals/{seq}/reject", s.handleProposalTriage("reject"))
 	mux.HandleFunc("POST /ticket/{id}/{attempt}/supervision", s.handleSupervision)
 	mux.Handle("GET /static/", http.FileServerFS(staticFS))
 	return mux
