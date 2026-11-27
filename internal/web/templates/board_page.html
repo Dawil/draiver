@@ -39,7 +39,7 @@
        3s tick with unchanged data makes zero DOM mutations — a text selection in a
        card survives the refresh. hx-ext="morph" enables the vendored extension here;
        a changed cell still updates, touching only the nodes that differ. */}}
-  <main id="board-region" data-testid="board" hx-get="/board?view={{.View}}" hx-trigger="every 3s" hx-ext="morph" hx-swap="morph:innerHTML">
+  <main id="board-region" data-testid="board" hx-get="{{.PollURL}}" hx-trigger="every 3s" hx-ext="morph" hx-swap="morph:innerHTML">
     {{template "board.html" .}}
   </main>
 </body>

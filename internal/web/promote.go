@@ -583,7 +583,7 @@ func (s *Server) handleMarkDone(w http.ResponseWriter, r *http.Request) {
 	// Re-render the whole board region so the card relocates Review → Done in one swap,
 	// and keep the favicon in sync like handleArchive. Render in the operator's CURRENT
 	// view (HX-Current-URL), since the done POST carries no view of its own.
-	vm, err := s.board(viewFromCurrentURL(r))
+	vm, err := s.board(filterFromCurrentURL(r))
 	if err != nil {
 		s.fail(w, err)
 		return
