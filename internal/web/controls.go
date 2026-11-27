@@ -31,15 +31,8 @@ import (
 // of the POST, so the two can never disagree about which cards are actionable. The
 // write path loads without the runtime bits, so handleEnable must re-derive Live/
 // Desired (fillRuntime) before this check or the POST fires for a buttonless card.
-//
-// A codebase ledger (drv-037) is never enabled — it has no actuation loop — so it
-// is excluded explicitly (drv-039). restingState already rewrites its log state
-// Running→Pending, so the a.State==Running arm would never fire for one in any
-// case; the type guard makes that intent robust rather than incidental, and gives
-// the write path the same single gate to refuse an enable POST against a ledger.
 func canEnable(a project.Attempt) bool {
-	return a.Type != project.TypeCodebase &&
-		a.State == project.Running && !a.Enabled && !a.Live && !a.Desired
+	return a.State == project.Running && !a.Enabled && !a.Live && !a.Desired
 }
 
 // canArchive reports whether an attempt's card should show the archive affordance
@@ -219,9 +212,8 @@ func (s *Server) handleArchive(w http.ResponseWriter, r *http.Request) {
 	// Re-render the whole board region: the archived card is gone (board() skips it)
 	// and the column counts reflect the removal in one htmx swap. Keep the favicon in
 	// sync like handleBoardPartial — archiving a Stuck card can change the variant.
-	// Render in the operator's CURRENT view (drv-039) — read off HX-Current-URL, since
-	// the archive POST carries no view of its own — so archiving a ledger from the
-	// ledgers view does not flip the board back to code tickets under the operator.
+	// Render with the operator's CURRENT filter chips — read off HX-Current-URL, since
+	// the archive POST carries no filter of its own.
 	vm, err := s.board(filterFromCurrentURL(r))
 	if err != nil {
 		s.fail(w, err)

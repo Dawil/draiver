@@ -98,6 +98,7 @@ func resetForRun(t *testing.T) {
 	testLog, testDetach, testOnly = false, false, false
 	testFocusTags, testFocusDir, testFocusName, testSelect = "", "", "", ""
 	parkClear = false
+	migrateLedgersDryRun = false
 	forkPrint = false
 	reportJSON, reportRun, reportOut = "", "", ""
 	reportInline, reportDemo = true, false

@@ -15,10 +15,6 @@ import (
 // no render-time time.Now(): the clock is threaded in (s.now), so the math is
 // unit-testable with a fixed clock.
 //
-// All four are computed over CODE tickets only — codebase ledgers are always
-// excluded (a ledger never reaches Done — restingState rewrites its Done back to
-// Parked — so it would sit in "unresolved"/"Oldest" forever and skew every number).
-//
 // Archived attempts are NOT excluded wholesale (drvweb-027 review #22): a ticket that
 // was completed (Done) and then archived is still a real resolution, so it must count
 // toward Dev-Cycle and Throughput. Only an archived attempt that never reached Done
@@ -69,10 +65,6 @@ func computeMetrics(attempts []project.Attempt, now time.Time) metricsVM {
 	var devCycles []time.Duration
 
 	for _, a := range attempts {
-		// Codebase ledgers are never a unit of flow — excluded from every metric.
-		if a.Type == project.TypeCodebase {
-			continue
-		}
 		created, ok := attemptCreated(a)
 		if !ok {
 			continue // no created event — cannot place it on any age/cycle axis
@@ -99,7 +91,7 @@ func computeMetrics(attempts []project.Attempt, now time.Time) metricsVM {
 			continue
 		}
 
-		// Unresolved: every non-archived, non-ledger code ticket that is not Done
+		// Unresolved: every non-archived ticket that is not Done
 		// (Running, Pending, Needs-me, Review — a Review claim is a claim, not a
 		// resolution).
 		m.TotalUnresolved++

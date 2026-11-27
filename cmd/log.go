@@ -65,8 +65,8 @@ var logCmd = &cobra.Command{
 			return err
 		}
 		// Resolve the `ticket[@attempt]` address form through the shared parser
-		// (symmetric with `recall`), so the codebase-ledger write path (drv-038) can
-		// target another ticket's scoped attempt explicitly — `draiver log CB@0002 …`.
+		// (symmetric with `recall`, drv-038), so a write can
+		// target a scoped attempt explicitly — `draiver log T@0002 …`.
 		// With no @attempt it falls back to --attempt / $DRAIVER_ATTEMPT / latest.
 		ticket, att, err := resolveTarget(root, id)
 		if err != nil {

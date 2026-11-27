@@ -43,8 +43,8 @@ func TestKindChipsFilterBoardAndCounts(t *testing.T) {
 	}{
 		// Both: Running PROJ-1/0002, PROJ-3, cb@1; Stuck PROJ-1/0001, cb@2; Review PROJ-2.
 		{"/board", "3", "2", "1", true, true, "true", "true"},
-		{"/board?view=code&kind=investigations", "1", "1", "0", true, false, "false", "true"},
-		{"/board?view=code&kind=tickets", "2", "1", "1", false, true, "true", "false"},
+		{"/board?kind=investigations", "1", "1", "0", true, false, "false", "true"},
+		{"/board?kind=tickets", "2", "1", "1", false, true, "true", "false"},
 	}
 	for _, c := range cases {
 		body := get(t, h, c.path).Body.String()
@@ -94,35 +94,35 @@ func TestKindChipHrefsAndPollURL(t *testing.T) {
 	both := get(t, h, "/").Body.String()
 	// Both on: each chip switches its own kind off.
 	for _, want := range []string{
-		`href="/?kind=investigations&amp;view=code"`,
-		`href="/?kind=tickets&amp;view=code"`,
-		`hx-get="/board?view=code"`,
+		`href="/?kind=investigations"`,
+		`href="/?kind=tickets"`,
+		`hx-get="/board"`,
 	} {
 		if !strings.Contains(both, want) {
 			t.Errorf("both-on page missing %q", want)
 		}
 	}
-	only := get(t, h, "/?view=code&kind=investigations").Body.String()
+	only := get(t, h, "/?kind=investigations").Body.String()
 	// The poll URL keeps the filter; the off chip turns both back on; the lone-on chip is locked.
 	for _, want := range []string{
-		`hx-get="/board?kind=investigations&amp;view=code"`,
-		`href="/?view=code"`,
+		`hx-get="/board?kind=investigations"`,
+		`href="/"`,
 		`aria-disabled="true"`,
 	} {
 		if !strings.Contains(only, want) {
 			t.Errorf("investigations-only page missing %q", want)
 		}
 	}
-	// The ledgers view has no kind chips.
-	if strings.Contains(get(t, h, "/?view=ledgers").Body.String(), `data-testid="kind-chips"`) {
-		t.Error("ledgers view renders kind chips")
+	// A stale drv-039 `?view=ledgers` URL is ignored: the ordinary board, chips and all.
+	if !strings.Contains(get(t, h, "/?view=ledgers").Body.String(), `data-testid="kind-chips"`) {
+		t.Error("a stale ?view=ledgers URL lost the kind chips")
 	}
 }
 
 func TestFilterFromCurrentURLKeepsKind(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/board/sort", nil)
 	r.Header.Set("HX-Current-URL", "http://x/?view=code&kind=tickets")
-	if f := filterFromCurrentURL(r); f.View != viewCode || f.Kind != kindTickets {
+	if f := filterFromCurrentURL(r); f.Kind != kindTickets {
 		t.Fatalf("filterFromCurrentURL = %+v", f)
 	}
 }

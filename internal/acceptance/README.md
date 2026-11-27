@@ -60,18 +60,18 @@ update its row.
 | Helper | Where | What it gives you |
 |---|---|---|
 | `World` | `steps.go:29` | scenario state: `set`/`get`/`defer_` |
-| `seedBoard` | `steps.go:231` | temp data root with attempt `ACC-1/0001` + a live `httptest` webui; `w.set("board", b)` it |
-| `currentBoard` | `steps.go:295` | the `*board` under key `"board"`; `b.url(path)`, `b.root` (`store.Root`) |
-| `seedRun` | `steps.go:282` | a captured BDD run, so the report panel renders |
-| `shoot` | `steps.go:310` | Playwright screenshot of a board page; retries once, then attaches the rendered HTML |
+| `seedBoard` | `steps.go:210` | temp data root with attempt `ACC-1/0001` + a live `httptest` webui; `w.set("board", b)` it |
+| `currentBoard` | `steps.go:274` | the `*board` under key `"board"`; `b.url(path)`, `b.root` (`store.Root`) |
+| `seedRun` | `steps.go:261` | a captured BDD run, so the report panel renders |
+| `shoot` | `steps.go:289` | Playwright screenshot of a board page; retries once, then attaches the rendered HTML |
 | `attachText` | `steps_recall.go:27` | text artefact (CLI output, JSON, HTML excerpt) |
 | `getBody` | `steps_recall.go:50` | GET a URL, require 200, return the body |
 | `getHTML` | `steps_morph.go:47` | GET a path on `currentBoard`, require 200 |
 | `setBoard` | `steps_tabs.go:152` | `seedTabsBoard` (Running/review/done, optional run) stored as `"board"` |
 | `shootTabs` | `steps_tabs.go:461` | full-page shot of the attempt page after clicking a tab |
-| `seedTypedTicket` | `steps_codebase.go:29` | bare data root + one ticket (optional `type:`), no server |
-| `addTypedTicket` | `steps_codebase.go:44` | add another ticket to an existing root |
-| `seedLedgerBoard` | `steps_codebase_web.go:42` | live board over a root you build in a callback |
+| `seedTypedTicket` | `steps_codebase.go:27` | bare data root + one ticket (optional `type:`), no server |
+| `addTypedTicket` | `steps_codebase.go:42` | add another ticket to an existing root |
+| `seedLedgerBoard` | `steps_codebase_web.go:19` | live board over a root you build in a callback |
 | `seedRerunBoard` | `steps_reportfidelity.go:67` | real git repo + managed worktree + board, for rerun/report flows |
 | `seedGitBoard` | `steps_git.go:88` | board over a repo, worktree and bare origin (`advanced`/`uptodate`/`dirty`/`ahead`) |
 | `gitc` | `steps_git.go:66` | run `git -C dir …` with a fixed identity, returning an error |

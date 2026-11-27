@@ -1,31 +1,15 @@
 {{define "board.html"}}
-{{/* View toggle (drv-039): switch the board between code tickets and codebase
-     ledgers. Each option is a plain link that navigates the whole page with the
-     chosen ?view= — a full load re-bakes the poll URL in board_page.html, so the
-     3s refresh stays in the chosen view (an htmx swap of this region alone could
-     not update the <main hx-get> that drives the poll). The Ledgers option carries
-     the fleet-wide ledger count and an attention dot when any ledger needs the
-     operator, so ledgers are discoverable from the code view without switching. */}}
-<nav class="board-views" data-testid="board-views" role="tablist" aria-label="Board view">
-  <a class="board-view{{if eq .View "code"}} board-view-on{{end}}" data-testid="board-view-code"
-     href="/?view=code" role="tab" aria-selected="{{if eq .View "code"}}true{{else}}false{{end}}">Code tickets</a>
-  <a class="board-view{{if eq .View "ledgers"}} board-view-on{{end}}" data-testid="board-view-ledgers"
-     href="/?view=ledgers" role="tab" aria-selected="{{if eq .View "ledgers"}}true{{else}}false{{end}}">Ledgers
-    <span class="count" data-testid="count-ledgers">{{.LedgerCount}}</span>
-    {{if gt .LedgerAttention 0}}<span class="board-view-attention" data-testid="ledgers-attention" role="img" aria-label="{{.LedgerAttention}} ledger(s) need attention" title="{{.LedgerAttention}} ledger(s) need attention">●</span>{{end}}</a>
-</nav>
-{{/* Kind chips (drvweb-034): Tickets / Investigations, both on by default. Code view
-     only — the ledgers view holds neither. Like the view toggle each chip is a plain
-     link with the choice in the URL (?kind=), so a full load re-bakes the poll URL
-     and the 3s refresh keeps the filter; the column counts below are len()s of the
-     filtered columns, so they respect it. A chip with no Href (an <a> without href, so inert)
-     is the only one on and cannot be switched off: one kind always stays shown. */}}
-{{if eq .View "code"}}<nav class="kind-chips" data-testid="kind-chips" aria-label="Show kinds">
+{{/* Kind chips (drvweb-034): Tickets / Investigations, both on by default. Each chip
+     is a plain link with the choice in the URL (?kind=), so a full load re-bakes the
+     poll URL and the 3s refresh keeps the filter; the column counts below are len()s
+     of the filtered columns, so they respect it. A chip with no Href (an <a> without
+     href, so inert) is the only one on and cannot be switched off: one kind always stays shown. */}}
+<nav class="kind-chips" data-testid="kind-chips" aria-label="Show kinds">
   {{range .KindChips}}<a class="kind-chip{{if .On}} kind-chip-on{{end}}{{if not .Href}} kind-chip-locked{{end}}"{{with .Href}} href="{{.}}"{{else}} aria-disabled="true" title="At least one kind stays shown"{{end}}
      data-testid="kind-chip-{{.Kind}}" data-on="{{if .On}}true{{else}}false{{end}}" role="switch" aria-checked="{{if .On}}true{{else}}false{{end}}"><span class="kind-chip-box" aria-hidden="true">{{if .On}}✓{{end}}</span>{{.Label}}
     <span class="count" data-testid="count-kind-{{.Kind}}">{{.Count}}</span></a>
   {{end}}
-</nav>{{end}}
+</nav>
 {{/* Flow-metrics strip (drvweb-027): four at-a-glance numbers about how the flow is
      doing. INSIDE this polled region (so all four refresh on the 3s poll with no extra
      wiring — the same reason the column counts live here) and kept ABOVE .columns in
@@ -62,7 +46,7 @@
   <div class="metric" data-testid="metric-unresolved">
     <span class="metric-value" data-testid="metric-unresolved-value">{{.Metrics.TotalUnresolved}}</span>
     <span class="metric-label">Total Unresolved</span>
-    {{template "info-bubble" "Count of code tickets not yet Done (Running, Pending, Needs-me, Review). Excludes archived attempts and codebase ledgers — the population behind Oldest."}}
+    {{template "info-bubble" "Count of code tickets not yet Done (Running, Pending, Needs-me, Review). Excludes archived attempts — the population behind Oldest."}}
   </div>
   <div class="metric" data-testid="metric-throughput">
     <span class="metric-value" data-testid="metric-throughput-value">{{.Metrics.Throughput4w}}</span>
@@ -123,10 +107,6 @@
     <span class="meta-row">
       {{template "session-dot" .}}
       {{template "pyramid-badge" .}}
-      {{/* A codebase ledger (drv-037/drv-039) is a belief store, not a unit of work:
-           mark it so a card surfacing into the code view's Stuck column, or sitting
-           in the ledgers view, reads as a ledger rather than an ordinary ticket. */}}
-      {{if eq .Type "codebase"}}<span class="ledger-badge" data-testid="ledger-badge-{{.Ticket}}-{{.ID}}" title="codebase ledger">ledger</span>{{end}}
       {{/* An investigation (drv-071) produces proposals, not a diff: mark its kind so
            it reads apart from the tickets it shares the columns with (drvweb-034). */}}
       {{if isInvestigation .}}<span class="investigation-badge" data-testid="investigation-badge-{{.Ticket}}-{{.ID}}" title="investigation — an attempt on a codebase that produces proposals">investigation</span>{{end}}

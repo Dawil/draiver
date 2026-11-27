@@ -53,7 +53,10 @@ the repo did not carry?** Sources, roughly in order of signal:
   logged on several tickets is a missing piece of in-repo context.
 - Session logs: `draiver ctl logs <ticket@attempt>` for what an agent actually
   ran, where it went wrong, and what it re-derived.
-- The codebase ledger, if the repo has one (`draiver recall <ledger>`).
+- Facts agents tagged as codebase-level: `draiver recall <ticket> --tag codebase`.
+- A retired codebase ledger's beliefs, when this investigation was created from
+  one (`draiver investigation migrate-ledgers`): they are listed in your creation
+  event's framing. Propose promoting each into the repo, or dropping it.
 
 Log what you find as you go (`--type note` for evidence, `--type gotcha` for
 surprises, `--type decision` for a judgement), with self-contained first lines,

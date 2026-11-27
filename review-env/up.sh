@@ -97,13 +97,19 @@ mkdir -p "$DUMMY2_SESSION" 2>/dev/null && cat >"$DUMMY2_SESSION/system.jsonl" <<
 {"ts":"2026-11-03T09:14:21Z","class":"promotion-check","message":"promotion check: `staging` @ `abc1234` — pass","fields":{"env":"staging","commit":"abc1234","verdict":"pass"}}
 {"ts":"2026-11-03T09:18:02Z","class":"review-env-down","message":"review-env down: `review` → down","fields":{"env":"review"}}
 SYS
-# drv-039: a couple of `type: codebase` ledgers so the reviewer can see the new ledger
-# rendering — a resting one (gated to Parked by drv-037, so it only shows in the Ledgers
-# view) and an escalated one (Needs-me, surfacing into the code view and lighting the
-# Ledgers attention dot). Exercises both the default-hidden and the attention path.
-"$BIN" new    LEDGER-1 --title "$ENV_NAME: resting codebase ledger" --repo "$PWD" --base main --type codebase >/dev/null 2>&1 || true
-"$BIN" new    LEDGER-2 --title "$ENV_NAME: ledger needs a human"    --repo "$PWD" --base main --type codebase >/dev/null 2>&1 || true
-"$BIN" escalate LEDGER-2 "which trunk is authoritative for $ENV_NAME?" >/dev/null 2>&1 || true
+# drv-075: the belief store is retired. Seed one legacy `type: codebase` ledger (as a
+# pre-drv-075 data root would hold it: `new` refuses the type now, so the spec is edited
+# in place) with a superseded and a live belief, then migrate it. The board shows the
+# ledger archived (off the board) and a new, unstarted investigation on this repo's
+# codebase whose framing lists the live belief:
+#   DRAIVER_DATA=$DATA $BIN recall cb-<id>@1 1
+"$BIN" new LEDGER-1 --title "$ENV_NAME: legacy codebase ledger" --repo "$PWD" --base main >/dev/null 2>&1 || true
+if [ -f "$DATA/LEDGER-1/spec.md" ] && ! grep -q '^type: codebase' "$DATA/LEDGER-1/spec.md"; then
+  sed -i.bak '0,/^---$/s//---\ntype: codebase/' "$DATA/LEDGER-1/spec.md" && rm -f "$DATA/LEDGER-1/spec.md.bak"
+fi
+"$BIN" log LEDGER-1 --type gotcha "the review env needs node for screenshots" >/dev/null 2>&1 || true
+"$BIN" log LEDGER-1 --type gotcha --supersedes 2 "the review env needs node and a Playwright browser for screenshots" >/dev/null 2>&1 || true
+"$BIN" investigation migrate-ledgers >/dev/null 2>&1 || true
 
 # drv-054: three WIDGET-* attempts carrying the recorded fixture transcript, across two
 # clones of one remote, so the reviewer can run the metrics verb against real output:

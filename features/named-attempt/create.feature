@@ -1,8 +1,8 @@
 @drv-040 @named-attempt
 Feature: Named attempts — attempt new --name <slug>
   drv-040 adds an optional --name to `draiver attempt new`: the new attempt's id
-  IS the slug, so its address is <TICKET>@<slug>. This gives a codebase ledger's
-  per-contributor perspective a provenance-bearing address (repo-facts@drv-040)
+  IS the slug, so its address is <TICKET>@<slug>. This gives a per-contributor
+  perspective a provenance-bearing address (repo-facts@drv-040)
   instead of an opaque auto-number. A named attempt is first-class everywhere —
   the on-disk layout, the hash chain, the @-address form log/recall resolve, and
   audit — and the slug is validated so it can never break either the layout or

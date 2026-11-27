@@ -86,7 +86,7 @@ draiver calls no forge. A settled or null proposal is refused.`,
 		}
 		// Build (and validate the title of) the spec, and validate --repo, before
 		// any side effect: a rejected `new` must leave no orphan ticket dir behind.
-		spec, err := buildSpec(id, ticketType)
+		spec, err := buildSpec(id)
 		if err != nil {
 			return err
 		}
@@ -184,7 +184,7 @@ const errNoBase = "a base branch is required: the repo is on a detached HEAD so 
 // Title sources, treated as XOR (a source is "set" only when non-empty after
 // trimming): spec frontmatter title, and --title. Neither → error (no more
 // silent id fallback); both → error (ambiguous); exactly one → use it.
-func buildSpec(id, ticketType string) ([]byte, error) {
+func buildSpec(id string) ([]byte, error) {
 	flagTitle := strings.TrimSpace(newTitle)
 
 	if newSpecFile != "" {
@@ -204,11 +204,14 @@ func buildSpec(id, ticketType string) ([]byte, error) {
 		default:
 			titled = data
 		}
-		// An explicit --type codebase on an imported spec injects the type; the
-		// default ordinary ticket leaves the imported frontmatter untouched, so a
-		// type-less import stays serialised exactly as its file (AC#1).
-		if ticketType == project.TypeCodebase {
-			return injectType(titled, ticketType), nil
+		// The imported frontmatter's own `type:` goes through the same gate as
+		// --type: a retired `codebase` ledger (drv-075) or an unknown type is refused
+		// here, before anything is written. The bytes are kept as imported.
+		switch t, err := project.NormalizeType(frontmatterType(data)); {
+		case err != nil:
+			return nil, err
+		case t == project.TypeInvestigation:
+			return nil, fmt.Errorf("type %s is not a ticket type: run `draiver investigation new <codebase-id|path>`", t)
 		}
 		return titled, nil
 	}
@@ -217,7 +220,7 @@ func buildSpec(id, ticketType string) ([]byte, error) {
 	if flagTitle == "" {
 		return nil, fmt.Errorf("%s", errNoTitle)
 	}
-	return scaffoldSpec(id, flagTitle, ticketType), nil
+	return scaffoldSpec(id, flagTitle), nil
 }
 
 // yamlLine renders a single `key: value` frontmatter line with the value encoded
@@ -247,19 +250,14 @@ func optionalSpecLine(key, val, example string) string {
 }
 
 // scaffoldSpec renders a fresh spec.md with identity frontmatter and a stub body.
-// A codebase ledger (drv-037) carries an explicit `type: codebase` line; an
-// ordinary ticket writes none, so it serialises byte-identically to a pre-drv-037
-// scaffold (AC#1).
-func scaffoldSpec(id, title, ticketType string) []byte {
+// An ordinary ticket writes no `type:` line.
+func scaffoldSpec(id, title string) []byte {
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "id: %s\n", id)
 	// title/project/team/assignee are free-text (title and the latter three are
 	// user-supplied flags), so each goes through yamlLine to stay valid YAML.
 	b.WriteString(yamlLine("title", title) + "\n")
-	if ticketType == project.TypeCodebase {
-		fmt.Fprintf(&b, "type: %s\n", ticketType)
-	}
 	// project/team/assignee are optional board-grouping metadata. When set they
 	// render as real lines; when unset they render as commented examples so a
 	// hand-editor sees the key and a sample rather than a mute blank line.
@@ -338,40 +336,30 @@ func injectTitle(data []byte, title string) []byte {
 	return []byte("---\n" + strings.Join(lines, "\n") + rest[end:])
 }
 
-// injectType returns data with a `type:` frontmatter key set to ticketType,
-// replacing any existing type line (mirroring injectTitle's framing). It is called
-// only for an explicit non-default type on an imported spec, so overwriting the
-// file's own type is the intended "the flag wins" behaviour. A file with no
-// frontmatter gets a fresh block prepended.
-func injectType(data []byte, ticketType string) []byte {
+// frontmatterType returns the raw `type:` from an imported file's frontmatter,
+// or "" when there is none (framed like frontmatterTitle).
+func frontmatterType(data []byte) string {
 	s := string(data)
-	typeLine := "type: " + ticketType
-	if !strings.HasPrefix(s, "---\n") {
-		return []byte("---\n" + typeLine + "\n---\n\n" + s)
+	rest, ok := strings.CutPrefix(s, "---\n")
+	if !ok {
+		return ""
 	}
-	rest := s[len("---\n"):]
 	end := strings.Index(rest, "\n---")
 	if end < 0 {
-		return []byte("---\n" + typeLine + "\n---\n\n" + s)
+		return ""
 	}
-	lines := strings.Split(rest[:end], "\n")
-	replaced := false
-	for i, ln := range lines {
-		if strings.HasPrefix(strings.TrimSpace(ln), "type:") {
-			lines[i] = typeLine
-			replaced = true
-			break
-		}
+	var m struct {
+		Type string `yaml:"type"`
 	}
-	if !replaced {
-		lines = append([]string{typeLine}, lines...)
+	if err := yaml.Unmarshal([]byte(rest[:end]), &m); err != nil {
+		return ""
 	}
-	return []byte("---\n" + strings.Join(lines, "\n") + rest[end:])
+	return m.Type
 }
 
 func init() {
 	newCmd.Flags().StringVar(&newTitle, "title", "", "human-readable ticket title (required unless --spec's frontmatter carries a title:)")
-	newCmd.Flags().StringVar(&newType, "type", "", "ticket type: `ticket` (default, an ordinary unit of work) or `codebase` (a belief ledger — never enabled, rests Parked, never Done)")
+	newCmd.Flags().StringVar(&newType, "type", "", "ticket type: `ticket` (the default and only author-creatable type; the `codebase` ledger type is retired — use `draiver investigation new`)")
 	newCmd.Flags().StringVar(&newProject, "project", "", "project field")
 	newCmd.Flags().StringVar(&newTeam, "team", "", "team field")
 	newCmd.Flags().StringVar(&newAssignee, "assignee", "", "assignee field")

@@ -54,20 +54,17 @@ func TestComputeMetrics_OldestAndTotalUnresolved(t *testing.T) {
 	}
 }
 
-func TestComputeMetrics_ExcludesLedgersAndArchived(t *testing.T) {
-	ledger := mkMetricAttempt("LEDGER", 30*day, project.Pending, -1)
-	ledger.Type = project.TypeCodebase // a ledger never resolves — must be excluded
+func TestComputeMetrics_ExcludesArchived(t *testing.T) {
 	archived := mkMetricAttempt("ARCH", 40*day, project.Running, -1)
 	archived.Archived = true
 	attempts := []project.Attempt{
-		ledger,
 		archived,
 		mkMetricAttempt("REAL", 3*day, project.Running, -1),
 	}
 	m := computeMetrics(attempts, fixedNow)
 
 	if m.TotalUnresolved != 1 || m.OldestTicket != "REAL" {
-		t.Errorf("ledger/archived leaked into metrics: total=%d oldest=%q, want total=1 oldest=REAL",
+		t.Errorf("archived leaked into metrics: total=%d oldest=%q, want total=1 oldest=REAL",
 			m.TotalUnresolved, m.OldestTicket)
 	}
 }

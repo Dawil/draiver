@@ -29,18 +29,18 @@ const fmAtt = "0001"
 
 func init() {
 	steps := map[string]StepFunc{
-		"a flow board seeded with a spread of code tickets, a ledger, and an archived attempt": givenFlowBoard,
+		"a flow board seeded with a spread of code tickets and an archived attempt": givenFlowBoard,
 		"I open the flow board": whenFlowOpen,
-		"the flow-metrics strip renders above the columns with all four tiles":                   thenFlowStripRenders,
-		"the strip sits inside the 3s-polled board region":                                       thenFlowStripInPolledRegion,
-		"Oldest names the oldest unresolved code ticket and shows its age":                       thenFlowOldest,
-		"Total Unresolved counts every unresolved code ticket":                                   thenFlowTotalUnresolved,
-		"neither the ledger nor the archived attempt is counted in Oldest or Total Unresolved":   thenFlowExcludes,
-		"Expected Dev-Cycle shows a humanised duration":                                          thenFlowDevCycle,
-		"a board with fewer than three resolved tickets shows an em dash for Expected Dev-Cycle": thenFlowDevCycleFloor,
-		"4 Week Throughput counts only the resolved tickets done within 28 days":                 thenFlowThroughput,
-		"a flow board where one archived ticket was completed and another was cancelled before Done": givenFlowArchivedDoneBoard,
-		"4 Week Throughput counts the archived ticket that reached Done":                             thenFlowArchivedDoneCounts,
+		"the flow-metrics strip renders above the columns with all four tiles":                              thenFlowStripRenders,
+		"the strip sits inside the 3s-polled board region":                                                  thenFlowStripInPolledRegion,
+		"Oldest names the oldest unresolved code ticket and shows its age":                                  thenFlowOldest,
+		"Total Unresolved counts every unresolved code ticket":                                              thenFlowTotalUnresolved,
+		"the archived attempt is not counted in Oldest or Total Unresolved":                                 thenFlowExcludes,
+		"Expected Dev-Cycle shows a humanised duration":                                                     thenFlowDevCycle,
+		"a board with fewer than three resolved tickets shows an em dash for Expected Dev-Cycle":            thenFlowDevCycleFloor,
+		"4 Week Throughput counts only the resolved tickets done within 28 days":                            thenFlowThroughput,
+		"a flow board where one archived ticket was completed and another was cancelled before Done":        givenFlowArchivedDoneBoard,
+		"4 Week Throughput counts the archived ticket that reached Done":                                    thenFlowArchivedDoneCounts,
 		"the archived ticket that never reached Done is counted in neither Throughput nor Total Unresolved": thenFlowArchivedNotDoneExcluded,
 		"I click the Oldest tile": whenFlowClickOldest,
 		"the columns sort oldest-first and the Oldest tile shows its pressed state": thenFlowSortedPressed,
@@ -82,7 +82,7 @@ func currentFlowBoard(w *World) (*flowBoard, error) {
 type flowCard struct {
 	ticket   string
 	createdA time.Duration
-	kind     string        // "running" | "review" | "done" | "ledger"
+	kind     string        // "running" | "review" | "done"
 	doneA    time.Duration // only for kind=="done": done this long ago
 	archived bool
 }
@@ -104,11 +104,7 @@ func seedFlowBoard(w *World, cards []flowCard, key string) (*flowBoard, error) {
 		if err := root.EnsureAttemptDirs(c.ticket, fmAtt); err != nil {
 			return nil, err
 		}
-		typeLine := ""
-		if c.kind == "ledger" {
-			typeLine = "type: codebase\n"
-		}
-		spec := "---\nid: " + c.ticket + "\ntitle: " + c.ticket + " flow\n" + typeLine + "---\n\n# " + c.ticket + "\n"
+		spec := "---\nid: " + c.ticket + "\ntitle: " + c.ticket + " flow\n---\n\n# " + c.ticket + "\n"
 		if err := os.WriteFile(root.SpecPath(c.ticket), []byte(spec), 0o644); err != nil {
 			return nil, err
 		}
@@ -163,9 +159,9 @@ func seedFlowBoard(w *World, cards []flowCard, key string) (*flowBoard, error) {
 }
 
 // spreadCards is the main seed: unresolved code tickets of varied ages, three resolved
-// (two in the 28-day window, one out), a ledger, and an archived attempt. The ledger
-// (20d) and archived (30d) are OLDER than the oldest unresolved code ticket (FM-OLD, 9d),
-// so a correct Oldest must still name FM-OLD — proving the exclusions.
+// (two in the 28-day window, one out), and an archived attempt. The archived one (30d) is
+// OLDER than the oldest unresolved code ticket (FM-OLD), so a correct Oldest must still
+// name FM-OLD — proving the exclusion.
 func spreadCards() []flowCard {
 	return []flowCard{
 		{ticket: "FM-OLD", createdA: 6 * fmDay, kind: "running"}, // oldest unresolved → "6 days ago"
@@ -175,7 +171,6 @@ func spreadCards() []flowCard {
 		{ticket: "FM-D1", createdA: 6 * fmDay, kind: "done", doneA: 1 * fmDay},   // cycle 5d, in window
 		{ticket: "FM-D2", createdA: 10 * fmDay, kind: "done", doneA: 2 * fmDay},  // cycle 8d, in window
 		{ticket: "FM-D3", createdA: 40 * fmDay, kind: "done", doneA: 29 * fmDay}, // cycle 11d, OUT of window
-		{ticket: "FM-LEDGER", createdA: 20 * fmDay, kind: "ledger"},
 		{ticket: "FM-ARCH", createdA: 30 * fmDay, kind: "running", archived: true},
 	}
 }
@@ -344,16 +339,15 @@ func thenFlowTotalUnresolved(w *World, sr *StepRun) error {
 
 func thenFlowExcludes(w *World, sr *StepRun) error {
 	body, _ := w.get("flowbody").(string)
-	// The ledger (20d) and archived (30d) are older than FM-OLD (9d): if either counted,
-	// Oldest would name it. It names FM-OLD, and Total Unresolved is 4 (not 5/6) — so both
-	// are excluded by construction.
+	// The archived attempt (30d) is older than FM-OLD: if it counted, Oldest would name
+	// it. It names FM-OLD, and Total Unresolved is 4 (not 5) — so it is excluded.
 	ticket, _ := tileValue(body, "metric-oldest-ticket")
 	total, _ := tileValue(body, "metric-unresolved-value")
 	if ticket != "FM-OLD" || total != "4" {
-		return fmt.Errorf("ledger/archived leaked in: oldest=%q total=%q, want FM-OLD / 4", ticket, total)
+		return fmt.Errorf("archived leaked in: oldest=%q total=%q, want FM-OLD / 4", ticket, total)
 	}
-	attachText(sr, "flow-metrics-excludes-ledger-archived",
-		"the 20d ledger and 30d archived attempt are older than the 9d oldest unresolved code ticket, yet Oldest names FM-OLD and Total Unresolved is 4 — both excluded")
+	attachText(sr, "flow-metrics-excludes-archived",
+		"the 30d archived attempt is older than the oldest unresolved code ticket, yet Oldest names FM-OLD and Total Unresolved is 4 — it is excluded")
 	return nil
 }
 

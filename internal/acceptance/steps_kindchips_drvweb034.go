@@ -190,7 +190,7 @@ func d34ThenOnly(kind string) StepFunc {
 			return fmt.Errorf("the %s chip is not shown off", other)
 		}
 		// The 3s poll keeps the filter, so the refresh never drops back to both kinds.
-		if !strings.Contains(body, `hx-get="/board?kind=`+kind+`&amp;view=code"`) {
+		if !strings.Contains(body, `hx-get="/board?kind=`+kind+`"`) {
 			return fmt.Errorf("the board poll URL does not carry kind=%s", kind)
 		}
 		return shoot(w, sr, path, "drvweb-034-"+kind+"-only", true, `[data-testid="kind-chips"]`, "")
@@ -198,7 +198,7 @@ func d34ThenOnly(kind string) StepFunc {
 }
 
 func d34ThenStuck(w *World, sr *StepRun) error {
-	body, err := getHTML(w, "/board?view=code&kind=investigations")
+	body, err := getHTML(w, "/board?kind=investigations")
 	if err != nil {
 		return err
 	}

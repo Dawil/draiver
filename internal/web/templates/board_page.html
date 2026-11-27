@@ -31,11 +31,6 @@
        the only thing that surfaces it (read-only server, no push/SSE). An "idle"
        board is not a settled state, so it must keep listening. One 3s GET of a
        single region is cheap; quiescing it would strand the board until F5. */}}
-  {{/* The poll URL carries the active view (drv-039) so a 3s refresh stays in the
-       same board — code tickets or ledgers. The <main> attribute is baked once at
-       page load (the morph:innerHTML swap of #board-region morphs the children and
-       never replaces <main> itself), and the view toggle is a full-page navigation
-       that re-bakes it. */}}
   {{/* drvweb-025: the poll morphs (idiomorph) rather than innerHTML-replacing, so a
        3s tick with unchanged data makes zero DOM mutations — a text selection in a
        card survives the refresh. hx-ext="morph" enables the vendored extension here;

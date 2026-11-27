@@ -88,12 +88,12 @@ var registry = map[string]StepFunc{
 	"the counts are retrievable offline from the on-disk sink":          thenCountsRetrievableOffline,
 
 	// --- features/named-attempt/create.feature (drv-040) ---
-	"a ticket with no attempts yet":                                                            givenBareTicket,
-	"a ticket with a named attempt \"repo-facts\"":                                             givenTicketWithNamedAttempt,
-	"an attempt named \"repo-facts\" is addressable as ticket@repo-facts and passes audit":     thenNamedAttemptAddressable,
-	"a subsequent unnamed attempt is still numbered 0001":                                      thenUnnamedStillAutoNumbers,
-	"re-using the name \"repo-facts\" is refused and leaves the existing attempt untouched":    thenCollidingNameRefused,
-	"a name with a path separator, an at-sign, or whitespace is refused and writes nothing":    thenUnsafeNameRefused,
+	"a ticket with no attempts yet":                                                         givenBareTicket,
+	"a ticket with a named attempt \"repo-facts\"":                                          givenTicketWithNamedAttempt,
+	"an attempt named \"repo-facts\" is addressable as ticket@repo-facts and passes audit":  thenNamedAttemptAddressable,
+	"a subsequent unnamed attempt is still numbered 0001":                                   thenUnnamedStillAutoNumbers,
+	"re-using the name \"repo-facts\" is refused and leaves the existing attempt untouched": thenCollidingNameRefused,
+	"a name with a path separator, an at-sign, or whitespace is refused and writes nothing": thenUnsafeNameRefused,
 
 	// --- features/progressive-brief/recall-attempt-aware.feature (drv-032) ---
 	"recall --tags lists the distinct tags sorted alphabetically with counts":          thenRecallTagsSorted,
@@ -144,39 +144,18 @@ var registry = map[string]StepFunc{
 	"no terminal result has been fabricated for the launch":                     thenNoReapWithinDeadline,
 
 	// --- features/manager-as-worker/resume-on-wake.feature (drvctl-056) ---
-	"a resumed session being given its first driving turn":                       givenResumedSessionDriven,
-	"the agent is nudged to continue its work, not cold-started from the brief":  thenNudgedNotBriefed,
-	"a session resumed because its detached test landed a result on its own log": givenResumedByAsyncResult,
-	"the driving turn tells the agent to read that result and hand off":          thenWakeNudgeNamesResult,
-	"a session resumed after a human added a decision to its review":             givenResumedAfterDecisionReopen,
+	"a resumed session being given its first driving turn":                                           givenResumedSessionDriven,
+	"the agent is nudged to continue its work, not cold-started from the brief":                      thenNudgedNotBriefed,
+	"a session resumed because its detached test landed a result on its own log":                     givenResumedByAsyncResult,
+	"the driving turn tells the agent to read that result and hand off":                              thenWakeNudgeNamesResult,
+	"a session resumed after a human added a decision to its review":                                 givenResumedAfterDecisionReopen,
 	"the driving turn names the unseen decision and tells the agent to act on it before handing off": thenReopenNudgeNamesDecision,
 
-	// --- features/codebase-ledger/type.feature (drv-037) ---
-	"a ticket authored with no type field":                             givenTicketNoType,
-	"it loads as an ordinary ticket resting in Running":                thenLoadsAsOrdinaryTicketRunning,
-	"a codebase ledger authored with type codebase":                    givenCodebaseLedger,
-	"the ledger rests in Parked and is not enabled":                    thenLedgerRestsParkedNotEnabled,
-	"the reconciler never admits the ledger":                           thenReconcilerNeverAdmits,
-	"a codebase ledger with a stray done event and then an archive":    givenLedgerStrayDoneArchive,
-	"the ledger never reaches Done and rests Parked":                   thenLedgerNeverDoneRestsParked,
-	"the ledger is taken off the board by the archive":                 thenLedgerTakenOffBoard,
-	"a codebase ledger with an open escalation":                        givenLedgerOpenEscalation,
-	"the ledger surfaces as Needs-me":                                  thenLedgerSurfacesNeedsMe,
-	"a codebase ledger at rest alongside an ordinary running ticket":   givenLedgerAndOrdinary,
-	"the rollup counts the ordinary ticket but not the resting ledger": thenRollupCountsOrdinaryNotLedger,
-	"a spec hand-edited with an unknown type":                          givenSpecUnknownType,
-	"loading the ticket is rejected with a clear message":              thenLoadingRejectedClearly,
-	"a codebase ledger carrying a logged decision":                     givenLedgerWithDecision,
-	"recall and log operate on the ledger unchanged":                   thenRecallAndLogWorkUnchanged,
-
-		// --- features/codebase-ledger/cold-start.feature (drv-038) ---
-		"a code ticket whose repo has a bound codebase ledger and a decoy ledger on another repo":  givenCodeTicketWithLedger,
-		"the brief surfaces the bound ledger as a pointer and only that ledger":                     thenBriefSurfacesOnlyBoundLedger,
-		"a code ticket whose repo has no codebase ledger bound":                                     givenCodeTicketNoLedger,
-		"the brief carries no codebase-ledger section":                                              thenBriefHasNoLedgerSection,
-		"a codebase ledger and an agent's own scoped perspective attempt on it":                     givenLedgerWithSecondPerspective,
-		"a codebase-level finding lands on that perspective, leaving the ledger's own log intact":   thenFindingLandsOnThatPerspective,
-		"the handbook teaches reading the ledger and the ticket-local vs codebase-level write rule": thenHandbookTeachesLedger,
+	// --- features/ticket-type/type.feature (drv-037) ---
+	"a ticket authored with no type field":                givenTicketNoType,
+	"it loads as an ordinary ticket resting in Running":   thenLoadsAsOrdinaryTicketRunning,
+	"a spec hand-edited with an unknown type":             givenSpecUnknownType,
+	"loading the ticket is rejected with a clear message": thenLoadingRejectedClearly,
 
 	// --- features/progressive-brief/manager-brief.feature (drvctl-053) ---
 	"a coordinator attempt that wants two children and was woken by a child escalation": givenCoordinatorWokenByChild,

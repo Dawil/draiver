@@ -18,32 +18,18 @@ type boardVM struct {
 	Review  []project.Attempt
 	Done    []project.Attempt
 
-	// View is the board filter in force (drv-039): "code" (the default — code
-	// tickets, plus any codebase ledger in an attention state) or "ledgers" (only
-	// codebase ledgers). It drives the toggle's active state and the poll URL baked
-	// into board_page.html's <main hx-get>, so a 3s refresh stays in the same view.
-	View string
 	// Kind is the Tickets / Investigations chip filter in force (drvweb-034): "" (both
-	// chips on, the default), "tickets" or "investigations". Like View it lives in the
-	// URL (`?kind=`) and is baked into the poll URL, so the column counts — plain
-	// len()s of the filtered columns — respect it on every refresh.
+	// chips on, the default), "tickets" or "investigations". It lives in the URL
+	// (`?kind=`) and is baked into the poll URL, so the column counts — plain len()s
+	// of the filtered columns — respect it on every refresh.
 	Kind string
 	// TicketCount and InvestigationCount are the non-archived cards each chip would
-	// show in the code view, independent of the current chip choice, so a switched-off
-	// kind still advertises how much of it there is.
+	// show, independent of the current chip choice, so a switched-off kind still
+	// advertises how much of it there is.
 	TicketCount        int
 	InvestigationCount int
-	// LedgerCount is every non-archived codebase ledger (regardless of the current
-	// view), and LedgerAttention how many of them are in an attention state — both
-	// shown on the Ledgers toggle so the operator sees ledgers exist (and need them)
-	// without first switching into that view.
-	LedgerCount     int
-	LedgerAttention int
-	// StuckTotal and ReviewTotal are the GLOBAL attention tally across both views —
-	// every non-archived attempt of either type, not just the view-filtered columns.
-	// The favicon reads these (not len(NeedsMe)/len(Review)) so switching to the
-	// ledgers view can never drop a code ticket's Stuck/Review signal from the tab
-	// icon (drv-039).
+	// StuckTotal and ReviewTotal are the attention tally across every non-archived
+	// attempt; the favicon reads these.
 	StuckTotal  int
 	ReviewTotal int
 
@@ -58,15 +44,6 @@ type boardVM struct {
 	// partition. A per-viewer view preference like Favourited, not board state.
 	SortByAge bool
 }
-
-// boardView is the board's type filter (drv-039). It is parsed from the `?view=`
-// query and stored on boardVM as a plain string for the templates.
-type boardView string
-
-const (
-	viewCode    boardView = "code"    // the default: code tickets + attention-state ledgers
-	viewLedgers boardView = "ledgers" // only codebase ledgers
-)
 
 // boardKind is the Tickets / Investigations chip filter (drvweb-034), parsed from
 // `?kind=`. The zero value is both kinds — the default, with both chips on.
@@ -89,8 +66,7 @@ func parseKind(raw string) boardKind {
 }
 
 // shows reports whether a card of the given ticket type passes the kind chips. An
-// investigation is `type: investigation`; everything else on the code view (code
-// tickets and attention-state ledgers) counts as a ticket.
+// investigation is `type: investigation`; everything else counts as a ticket.
 func (k boardKind) shows(ticketType string) bool {
 	isInv := ticketType == project.TypeInvestigation
 	switch k {
@@ -102,40 +78,30 @@ func (k boardKind) shows(ticketType string) bool {
 	return true
 }
 
-// boardFilter is everything the board's URL selects: the drv-039 view and the
-// drvweb-034 kind chips.
+// boardFilter is everything the board's URL selects: the drvweb-034 kind chips.
+// (The drv-039 `?view=ledgers` filter was retired with the belief store, drv-075;
+// a stale `?view=` is ignored.)
 type boardFilter struct {
-	View boardView
 	Kind boardKind
 }
 
 // parseFilter reads the board filter from a query string.
 func parseFilter(q url.Values) boardFilter {
-	return boardFilter{View: parseView(q.Get("view")), Kind: parseKind(q.Get("kind"))}
+	return boardFilter{Kind: parseKind(q.Get("kind"))}
 }
 
-// parseView resolves the raw `?view=` query value to a known board view, defaulting
-// to the code-ticket view for an absent or unrecognised value — so a hand-typed or
-// stale URL degrades to the ordinary board rather than erroring.
-func parseView(raw string) boardView {
-	if boardView(strings.TrimSpace(raw)) == viewLedgers {
-		return viewLedgers
-	}
-	return viewCode
-}
-
-// filterFromCurrentURL recovers the board filter (view + kind chips) from htmx's
+// filterFromCurrentURL recovers the board filter (the kind chips) from htmx's
 // HX-Current-URL header — the page the operator is actually looking at — for a POST
 // that carries no filter of its own (the archive form). Absent or unparseable, it
-// falls back to the default code view with both kinds.
+// falls back to both kinds.
 func filterFromCurrentURL(r *http.Request) boardFilter {
 	cur := r.Header.Get("HX-Current-URL")
 	if cur == "" {
-		return boardFilter{View: viewCode}
+		return boardFilter{}
 	}
 	u, err := url.Parse(cur)
 	if err != nil {
-		return boardFilter{View: viewCode}
+		return boardFilter{}
 	}
 	return parseFilter(u.Query())
 }
@@ -187,9 +153,8 @@ func emitFaviconTrigger(w http.ResponseWriter, vm boardVM) {
 // failing the whole detail page.
 func (s *Server) faviconHref() string {
 	// The favicon tracks GLOBAL attention (StuckTotal/ReviewTotal), which board()
-	// tallies over every attempt regardless of view, so the view passed here is
-	// immaterial — use the default code view.
-	vm, err := s.board(boardFilter{View: viewCode})
+	// tallies over every attempt regardless of the kind chips.
+	vm, err := s.board(boardFilter{})
 	if err != nil {
 		return faviconPlain
 	}
@@ -209,15 +174,13 @@ type indexVM struct {
 }
 
 // isAttention reports whether a board state is one the human is asked to act on —
-// an open escalation (Stuck) or a review claim (Review). A codebase ledger
-// surfaces into the code-ticket view only in one of these states (drv-039), and
-// the favicon badges on the same two.
+// an open escalation (Stuck) or a review claim (Review); the favicon badges on
+// these two.
 func isAttention(st project.State) bool {
 	return st == project.NeedsMe || st == project.Review
 }
 
 func (s *Server) board(f boardFilter) (boardVM, error) {
-	view := f.View
 	attempts, err := project.LoadAll(s.root)
 	if err != nil {
 		return boardVM{}, err
@@ -240,11 +203,9 @@ func (s *Server) board(f boardFilter) (boardVM, error) {
 	// folded under the same config default the capability panel resolves against.
 	escalated := project.DeriveEscalated(attempts, edges, s.supDefault)
 	var vm boardVM
-	vm.View = string(view)
 	vm.Kind = string(f.Kind)
 	// Flow metrics (drvweb-027) are a pure projection over the attempts just loaded —
-	// no new disk read — and are computed over code tickets regardless of the current
-	// view, so switching to the ledgers view never blanks the flow numbers. The clock
+	// no new disk read. The clock
 	// is threaded in via s.now so the math stays unit-testable (see metrics.go).
 	vm.Metrics = computeMetrics(attempts, s.now())
 	for _, a := range attempts {
@@ -257,12 +218,7 @@ func (s *Server) board(f boardFilter) (boardVM, error) {
 		a.Live = s.attemptLive(a)
 		a.EscalatedTo = escalated[project.Ref{Ticket: a.Ticket, Attempt: a.ID}]
 		bs := a.BoardState()
-		isLedger := a.Type == project.TypeCodebase
 
-		// Global tallies, computed over EVERY non-archived attempt before the view
-		// filter drops any — so the favicon (StuckTotal/ReviewTotal) and the Ledgers
-		// toggle (LedgerCount/LedgerAttention) read the whole fleet, not the subset
-		// the current view happens to render (drv-039).
 		if isAttention(bs) {
 			if bs == project.NeedsMe {
 				vm.StuckTotal++
@@ -270,35 +226,16 @@ func (s *Server) board(f boardFilter) (boardVM, error) {
 				vm.ReviewTotal++
 			}
 		}
-		if isLedger {
-			vm.LedgerCount++
-			if isAttention(bs) {
-				vm.LedgerAttention++
-			}
-		}
 
-		// View filter (drv-039). Ledgers view: codebase ledgers only. Code view: code
-		// tickets always, plus a ledger only once it hits an attention state — so a
-		// resting Parked ledger stays off the code board but an open-escalation one
-		// still surfaces through the normal Stuck path.
-		if view == viewLedgers {
-			if !isLedger {
-				continue
-			}
+		// Kind chips (drvweb-034): tally both kinds before the chip filter drops
+		// either, so a switched-off chip still shows its count.
+		if a.Type == project.TypeInvestigation {
+			vm.InvestigationCount++
 		} else {
-			if isLedger && !isAttention(bs) {
-				continue
-			}
-			// Kind chips (drvweb-034): tally both kinds before the chip filter drops
-			// either, so a switched-off chip still shows its count.
-			if a.Type == project.TypeInvestigation {
-				vm.InvestigationCount++
-			} else {
-				vm.TicketCount++
-			}
-			if !f.Kind.shows(a.Type) {
-				continue
-			}
+			vm.TicketCount++
+		}
+		if !f.Kind.shows(a.Type) {
+			continue
 		}
 
 		switch bs {
@@ -320,16 +257,10 @@ func (s *Server) board(f boardFilter) (boardVM, error) {
 			// Pending. A moved-up child is Running-in-log, so WaitingReason would read
 			// "waiting to start"; the escalated reason is the truthful one.
 			//
-			// A codebase ledger is a third case (drv-039): it is log-Pending by its
-			// resting state (drv-037 restingState), not waiting on any gate, so the
-			// "waiting on X" peek would be a lie — label it as the Parked rest instead.
-			//
-			// An interrupt hold (drvctl-060) is a fourth: the human interrupted the
+			// An interrupt hold (drvctl-060) is a third: the human interrupted the
 			// session and the supervisor is holding it until they act, so say so rather
 			// than imply a gate will open on its own.
 			switch {
-			case isLedger:
-				a.WaitingReason = "parked — codebase ledger"
 			case a.Interrupted():
 				a.WaitingReason = project.InterruptedReason
 			case a.EscalatedTo != "":
@@ -398,7 +329,7 @@ func (s *Server) handleCacheRollup(w http.ResponseWriter, r *http.Request) {
 // board state — a channel of its own, independent of the log poll (which
 // self-cancels on a Done attempt and does not exist on the attempts index).
 func (s *Server) handleFaviconState(w http.ResponseWriter, r *http.Request) {
-	vm, err := s.board(boardFilter{View: viewCode})
+	vm, err := s.board(boardFilter{})
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -422,9 +353,7 @@ func (s *Server) handleFaviconState(w http.ResponseWriter, r *http.Request) {
 //
 // Unlike archive/enable/done it writes no durable event and needs no attempt load
 // beyond an existence check — the toggle is purely a cookie edit — but it keeps the
-// same same-origin guard and NotFound-on-unknown behaviour as the other writes, and
-// honours the operator's current ?view= (HX-Current-URL) so a star on the ledgers
-// view re-renders the ledgers view, mirroring handleArchive.
+// same same-origin guard and NotFound-on-unknown behaviour as the other writes.
 func (s *Server) handleStar(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
 		http.Error(w, "draiver: cross-origin request refused", http.StatusForbidden)
@@ -468,9 +397,8 @@ func (s *Server) handleStar(w http.ResponseWriter, r *http.Request) {
 // and the tile flips to its pressed state in one htmx swap, before the next 3s poll.
 //
 // Board-scoped (not per-card): there is no {id}/{attempt}. It keeps handleStar's
-// same-origin guard and honours the operator's current ?view= (HX-Current-URL) so a
-// toggle on the ledgers view re-renders the ledgers view, and keeps the favicon
-// trigger uniform even though a sort changes no attention state.
+// same-origin guard, and keeps the favicon trigger uniform even though a sort
+// changes no attention state.
 func (s *Server) handleSort(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
 		http.Error(w, "draiver: cross-origin request refused", http.StatusForbidden)
@@ -500,16 +428,14 @@ type kindChipVM struct {
 	Href string
 }
 
-// KindChips is the chip strip for the code view: each chip toggles its own kind,
-// keeping the view in the URL.
+// KindChips is the board's chip strip: each chip toggles its own kind.
 func (vm boardVM) KindChips() []kindChipVM {
 	k := boardKind(vm.Kind)
 	href := func(next boardKind) string {
-		q := url.Values{"view": {vm.View}}
-		if next != kindAll {
-			q.Set("kind", string(next))
+		if next == kindAll {
+			return "/"
 		}
-		return "/?" + q.Encode()
+		return "/?" + url.Values{"kind": {string(next)}}.Encode()
 	}
 	chip := func(self, other boardKind, label string, count int) kindChipVM {
 		c := kindChipVM{Kind: string(self), Label: label, Count: count, On: k.shows(kindTypeOf(self))}
@@ -536,11 +462,10 @@ func kindTypeOf(k boardKind) string {
 }
 
 // PollURL is the board partial's poll URL for the filter in force, baked into
-// board_page.html's <main hx-get> so a 3s refresh keeps the view and kind chips.
+// board_page.html's <main hx-get> so a 3s refresh keeps the kind chips.
 func (vm boardVM) PollURL() string {
-	q := url.Values{"view": {vm.View}}
-	if vm.Kind != "" {
-		q.Set("kind", vm.Kind)
+	if vm.Kind == "" {
+		return "/board"
 	}
-	return "/board?" + q.Encode()
+	return "/board?" + url.Values{"kind": {vm.Kind}}.Encode()
 }

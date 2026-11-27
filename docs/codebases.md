@@ -5,8 +5,8 @@ stores for it (drv-069). Later tickets attach things to it: a show page
 (drvweb-032), a touch-rate metric (drv-070) and investigations (drv-071), which
 are addressed `<codebase-id>@<n>` (see [Investigations](#investigations)).
 
-This is not the `type: codebase` belief-ledger *ticket* (drv-037). That is a
-ticket type, which drv-075 retires.
+This is not the `type: codebase` belief-ledger *ticket* (drv-037), a ticket
+type that drv-075 retired: see [Retired codebase ledgers](#retired-codebase-ledgers).
 
 ## Identity is the path
 
@@ -309,3 +309,41 @@ This is the derived state (`project.LoadAttempt`), so the board, `status`, `prop
 ls` and the reconciler all see it. An investigation's Done comes only from this
 rule: a `done` event on its log is ignored. A new proposal after it is Done
 reopens it.
+
+## Retired codebase ledgers
+
+The drv-037 `type: codebase` ledger was a belief store: a ticket whose log held
+facts about a repo, surfaced in other tickets' briefs (see
+[`belief-store.md`](./belief-store.md)). drv-075 retired it. Codebase knowledge
+belongs in the repo (AGENTS.md, comments, docs, CLI errors, hooks), reached
+through investigations and their proposals, not in a second store beside it.
+
+- `draiver new X --type codebase` is refused, pointing here.
+- The brief no longer lists a repo's ledgers. Per-ticket continuity is
+  unchanged: a ticket's own log, supersede, `brief` and `recall` across its
+  attempts still carry one session's memory to the next.
+- The board has no Ledgers view, and nothing in draiver treats a ledger
+  specially. A spec still carrying `type: codebase` loads as an ordinary ticket,
+  so its log stays readable.
+
+To carry what existing ledgers hold forward, run:
+
+```
+draiver investigation migrate-ledgers [--dry-run]
+```
+
+For each `type: codebase` ticket it:
+
+1. collects the ledger's **live** beliefs: the `decision`, `gotcha`, `note` and
+   `resolution` facts that nothing supersedes, across every attempt of the
+   ledger;
+2. creates one investigation on the codebase of the ledger's repo (its first
+   attempt's `repo`, registered if new), whose framing lists each belief with
+   its provenance (`<ledger>@<attempt> #<seq>`) and asks for each to be promoted
+   into the repo or dropped. The investigation is created, **not** started;
+3. logs a note tagged `ledger-migrated` on the ledger naming the investigation,
+   and archives every attempt of the ledger. Nothing is deleted, so the ledger's
+   logs stay auditable (`draiver recall <ledger>@<attempt> --all`).
+
+Running it again does nothing new: a ledger carrying the `ledger-migrated` note
+is reported as already migrated.

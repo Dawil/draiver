@@ -12,6 +12,7 @@ import (
 	"github.com/Dawil/draiver/internal/agent/claudecode"
 	"github.com/Dawil/draiver/internal/codebase"
 	"github.com/Dawil/draiver/internal/investigation"
+	"github.com/Dawil/draiver/internal/ledgermigrate"
 	"github.com/Dawil/draiver/internal/metrics"
 	"github.com/Dawil/draiver/internal/store"
 )
@@ -183,7 +184,79 @@ func snapshotSummary(rep codebaseReport) string {
 	return strings.Join(parts, "; ")
 }
 
+var migrateLedgersDryRun bool
+
+var investigationMigrateLedgersCmd = &cobra.Command{
+	Use:   "migrate-ledgers",
+	Short: "Turn each retired `type: codebase` ledger into an investigation, then archive the ledger",
+	Long: "The belief store is retired (drv-075). For each `type: codebase` ledger this\n" +
+		"collects its live beliefs (superseded facts excluded), creates one investigation\n" +
+		"on the ledger's codebase whose framing lists them, notes the investigation on\n" +
+		"the ledger and archives the ledger (its log is kept). The investigations are\n" +
+		"created, not started. Running it again does nothing new.",
+	Args: cobra.NoArgs,
+	RunE: runMigrateLedgers,
+}
+
+func runMigrateLedgers(cmd *cobra.Command, _ []string) error {
+	root, err := resolveRoot()
+	if err != nil {
+		return err
+	}
+	actor, err := resolveWriteActor()
+	if err != nil {
+		return err
+	}
+	results, err := ledgermigrate.Run(root, ledgermigrate.Options{
+		Actor:  actor,
+		DryRun: migrateLedgersDryRun,
+		Codebase: func(repo string) (codebase.Codebase, error) {
+			return resolveInvestigationCodebase(cmd, root, repo)
+		},
+		Base: func(repo string) string {
+			b, err := resolveBase(cmd.Context(), repo, "")
+			if err != nil {
+				return "" // a detached HEAD: the worktree can be cut when the investigation starts
+			}
+			return b
+		},
+		Snapshot: func(c codebase.Codebase) investigation.Snapshot { return codebaseSnapshot(root, c) },
+	})
+	out := cmd.OutOrStdout()
+	created := 0
+	for _, r := range results {
+		switch {
+		case r.Skipped != "":
+			fmt.Fprintf(out, "skipped %s: %s\n", r.Ledger, r.Skipped)
+		case r.AlreadyMigrated:
+			fmt.Fprintf(out, "already migrated %s → %s", r.Ledger, r.Investigation)
+			if len(r.Archived) > 0 {
+				fmt.Fprintf(out, " (archived %s)", strings.Join(r.Archived, ", "))
+			}
+			fmt.Fprintln(out)
+		case migrateLedgersDryRun:
+			fmt.Fprintf(out, "would migrate %s: %d live belief(s) → a new investigation on %s\n", r.Ledger, len(r.Beliefs), r.Codebase)
+		default:
+			created++
+			fmt.Fprintf(out, "migrated %s: %d live belief(s) → investigation %s; archived %s\n",
+				r.Ledger, len(r.Beliefs), r.Investigation, strings.Join(r.Archived, ", "))
+		}
+	}
+	if err != nil {
+		return err
+	}
+	switch {
+	case len(results) == 0:
+		fmt.Fprintln(out, "no codebase ledgers to migrate")
+	case !migrateLedgersDryRun:
+		fmt.Fprintf(out, "%d investigation(s) created; none started (run one with `draiver ctl start <codebase-id>@<n>`)\n", created)
+	}
+	return nil
+}
+
 func init() {
+	investigationMigrateLedgersCmd.Flags().BoolVar(&migrateLedgersDryRun, "dry-run", false, "report what would be migrated without creating investigations or archiving ledgers")
+	investigationCmd.AddCommand(investigationMigrateLedgersCmd)
 	f := investigationNewCmd.Flags()
 	f.StringVar(&investigationTitle, "title", "", "optional framing: the question or focus for this investigation, one line")
 	f.StringVar(&investigationSpecFile, "spec", "", "optional framing: a file whose contents are recorded as the investigation's longer brief")
