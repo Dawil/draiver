@@ -1,6 +1,7 @@
 package proposal_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/Dawil/draiver/internal/event"
@@ -102,5 +103,40 @@ func TestIDRoundTrip(t *testing.T) {
 		if _, err := proposal.Parse(bad); err == nil {
 			t.Errorf("Parse(%q) should fail", bad)
 		}
+	}
+}
+
+// drv-073: an accept carrying new_ticket records the ticket; only an open,
+// non-null proposal may become a ticket.
+func TestFromProposal(t *testing.T) {
+	newTicket := func(id string) func(*event.Event) { return func(e *event.Event) { e.NewTicket = id } }
+	evs := []event.Event{
+		ev(1, "created"),
+		ev(2, proposal.TypeProposal, body(proposal.ProposalBody("Ticketed", "b"))),
+		ev(3, proposal.TypeProposal, body(proposal.ProposalBody("Bare accept", "b"))),
+		ev(4, proposal.TypeProposal, body(proposal.ProposalBody("Rejected", "b"))),
+		ev(5, proposal.TypeProposal, null, body(proposal.ProposalBody(proposal.NullTitle, "b"))),
+		ev(6, proposal.TypeProposal, body(proposal.ProposalBody("Open", "b"))),
+		ev(7, proposal.TypeAccept, refs(2), newTicket("FORGE-1")),
+		ev(8, proposal.TypeAccept, refs(3)),
+		ev(9, proposal.TypeReject, refs(4)),
+		// A later accept naming another ticket loses: the first verdict wins.
+		ev(10, proposal.TypeAccept, refs(2), newTicket("FORGE-2")),
+	}
+	ps := proposal.Fold(evs)
+	if p, _ := proposal.Find(ps, 2); p.Status != proposal.Accepted || p.Ticket != "FORGE-1" || p.SettledSeq != 7 {
+		t.Fatalf("#2 = %+v, want accepted as FORGE-1 in #7", p)
+	}
+	if p, _ := proposal.Find(ps, 3); p.Ticket != "" {
+		t.Fatalf("#3 bare accept has ticket %q", p.Ticket)
+	}
+	for seq, want := range map[int]string{2: "became ticket FORGE-1", 3: "without a ticket", 4: "only an open proposal", 5: "null proposal", 99: "no proposal"} {
+		_, err := proposal.CheckFromProposal(ps, seq, "cb@1#x")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("CheckFromProposal(#%d) = %v, want %q", seq, err, want)
+		}
+	}
+	if p, err := proposal.CheckFromProposal(ps, 6, "cb@1#6"); err != nil || p.Title != "Open" {
+		t.Errorf("CheckFromProposal(#6) = %+v, %v; want the open proposal", p, err)
 	}
 }

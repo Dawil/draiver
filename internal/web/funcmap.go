@@ -13,6 +13,7 @@ import (
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 
+	"github.com/Dawil/draiver/internal/attempt"
 	"github.com/Dawil/draiver/internal/event"
 	"github.com/Dawil/draiver/internal/project"
 )
@@ -38,6 +39,35 @@ func stateLabel(s project.State) string {
 type badgeVM struct {
 	State project.State
 	OOB   bool
+}
+
+// isInvestigation reports whether an attempt is an investigation (drv-071): an
+// attempt on a codebase, stored under its `type: investigation` container.
+func isInvestigation(a project.Attempt) bool { return a.Type == project.TypeInvestigation }
+
+// investigationAddr is an investigation's `<codebase-id>@<n>` identity (drv-071),
+// the address every CLI verb takes, shown on its board card (drvweb-034).
+func investigationAddr(a project.Attempt) string { return a.Ticket + "@" + attempt.Short(a.ID) }
+
+// cardTitle is the title a board card shows. A ticket's is its spec title. An
+// investigation's container spec is shared by every investigation of the codebase
+// ("Investigations of cb-…"), so its card shows its own framing instead: the title
+// recorded in its genesis event ("Investigation <addr> started: <title>").
+func cardTitle(a project.Attempt) string {
+	if !isInvestigation(a) {
+		return a.Title
+	}
+	for _, e := range a.Events {
+		if e.Type != "created" {
+			continue
+		}
+		first, _, _ := strings.Cut(strings.TrimSpace(e.Body), "\n")
+		if _, t, ok := strings.Cut(first, " started: "); ok && strings.TrimSpace(t) != "" {
+			return strings.TrimSpace(t)
+		}
+		break
+	}
+	return "Investigation (no framing given)"
 }
 
 // cardHref is a board card's link target. A Stuck or Review card deep-links to

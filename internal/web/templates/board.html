@@ -1,4 +1,15 @@
 {{define "board.html"}}
+{{/* Kind chips (drvweb-034): Tickets / Investigations, both on by default. Each chip
+     is a plain link with the choice in the URL (?kind=), so a full load re-bakes the
+     poll URL and the 3s refresh keeps the filter; the column counts below are len()s
+     of the filtered columns, so they respect it. A chip with no Href (an <a> without
+     href, so inert) is the only one on and cannot be switched off: one kind always stays shown. */}}
+<nav class="kind-chips" data-testid="kind-chips" aria-label="Show kinds">
+  {{range .KindChips}}<a class="kind-chip{{if .On}} kind-chip-on{{end}}{{if not .Href}} kind-chip-locked{{end}}"{{with .Href}} href="{{.}}"{{else}} aria-disabled="true" title="At least one kind stays shown"{{end}}
+     data-testid="kind-chip-{{.Kind}}" data-on="{{if .On}}true{{else}}false{{end}}" role="switch" aria-checked="{{if .On}}true{{else}}false{{end}}"><span class="kind-chip-box" aria-hidden="true">{{if .On}}✓{{end}}</span>{{.Label}}
+    <span class="count" data-testid="count-kind-{{.Kind}}">{{.Count}}</span></a>
+  {{end}}
+</nav>
 {{/* Flow-metrics strip (drvweb-027): four at-a-glance numbers about how the flow is
      doing. INSIDE this polled region (so all four refresh on the 3s poll with no extra
      wiring — the same reason the column counts live here) and kept ABOVE .columns in
@@ -88,11 +99,17 @@
 {{define "card"}}{{$a := .}}
 <div class="card-wrap{{if .Coordinator}} card-coordinator{{end}}" data-testid="card-{{.Ticket}}-{{.ID}}"{{if .Coordinator}} data-coordinator="true"{{end}}>
   <a class="card" data-testid="attempt-link-{{.Ticket}}-{{.ID}}" href="{{cardHref .}}">
-    <span class="tid">{{.Ticket}} <span class="att">/{{.ID}}</span></span>
-    <span class="title">{{.Title}}</span>
+    {{/* An investigation (drv-071, drvweb-034) shows its `<codebase-id>@<n>` address —
+         the identity every CLI verb takes — and its own framing as the title. */}}
+    {{if isInvestigation .}}<span class="tid" data-testid="inv-addr-{{.Ticket}}-{{.ID}}">{{investigationAddr .}}</span>
+    {{else}}<span class="tid">{{.Ticket}} <span class="att">/{{.ID}}</span></span>{{end}}
+    <span class="title">{{cardTitle .}}</span>
     <span class="meta-row">
       {{template "session-dot" .}}
       {{template "pyramid-badge" .}}
+      {{/* An investigation (drv-071) produces proposals, not a diff: mark its kind so
+           it reads apart from the tickets it shares the columns with (drvweb-034). */}}
+      {{if isInvestigation .}}<span class="investigation-badge" data-testid="investigation-badge-{{.Ticket}}-{{.ID}}" title="investigation — an attempt on a codebase that produces proposals">investigation</span>{{end}}
       {{if .Tool}}<span class="tool">{{.Tool}}</span>{{end}}
       {{if gt (len .OpenEscalations) 0}}<span class="badge">{{len .OpenEscalations}} open</span>{{end}}
     </span>

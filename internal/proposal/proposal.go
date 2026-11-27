@@ -17,9 +17,11 @@
 // A proposal's ID is `<codebase-id>@<n>#<seq>`: the seq of its `proposal` event,
 // draiver-assigned and stable, and directly readable with `draiver recall`.
 //
-// Accepting is itself the settled state. Turning an accepted non-null proposal into
-// a real ticket is `draiver new <ID> --from-proposal <proposal>` (drv-073), which is
-// not needed to settle it.
+// Accepting is itself the settled state. `draiver new <ID> --from-proposal
+// <proposal>` (drv-073) accepts an open non-null proposal and creates its ticket in
+// one step: its `proposal-accept` event carries `new_ticket: <ID>`, so accepting and
+// creating can't drift apart. A proposal settled any other way (including a bare
+// `proposal accept`) can't then become a ticket.
 package proposal
 
 import (
@@ -80,6 +82,9 @@ type Proposal struct {
 	Reason string
 	// Supersedes lists the earlier proposals this one revises.
 	Supersedes []int
+	// Ticket is the ticket an accepted proposal became (`new --from-proposal`,
+	// drv-073); empty when it was accepted without one.
+	Ticket string
 }
 
 // Fold returns every proposal on an investigation's log in seq order, with its
@@ -109,6 +114,7 @@ func Fold(events []event.Event) []Proposal {
 				switch e.Type {
 				case TypeAccept:
 					out[i].Status = Accepted
+					out[i].Ticket = e.NewTicket
 				case TypeReject:
 					out[i].Status = Rejected
 					_, out[i].Reason = split(e.Body)
@@ -185,6 +191,36 @@ func Parse(s string) (Ref, error) {
 		r.Ticket, r.Attempt = t, a
 	}
 	return r, nil
+}
+
+// CheckFromProposal reports why a proposal can't become a ticket now (drv-073): it
+// must exist, be open (an already-settled one, accepted included, is refused) and
+// not be a null proposal.
+func CheckFromProposal(ps []Proposal, seq int, id string) (Proposal, error) {
+	p, ok := Find(ps, seq)
+	if !ok {
+		return Proposal{}, fmt.Errorf("no proposal %s: `draiver proposal ls` lists them", id)
+	}
+	if p.Null {
+		return p, fmt.Errorf("proposal %s is a null proposal (%q): there is no ticket to create; settle it with `draiver proposal accept|reject %s`", id, NullTitle, id)
+	}
+	if p.Status != Open {
+		what := fmt.Sprintf("proposal %s is already %s (by %s in #%d)", id, p.Status, p.SettledBy, p.SettledSeq)
+		switch {
+		case p.Status == Accepted && p.Ticket != "":
+			return p, fmt.Errorf("%s and became ticket %s: a proposal becomes at most one ticket", what, p.Ticket)
+		case p.Status == Accepted:
+			return p, fmt.Errorf("%s without a ticket: a settled proposal can't become one (create it with plain `draiver new` if it is still wanted)", what)
+		default:
+			return p, fmt.Errorf("%s: only an open proposal can become a ticket", what)
+		}
+	}
+	return p, nil
+}
+
+// AcceptBody renders the `proposal-accept` body written by `new --from-proposal`.
+func AcceptBody(id, title, ticket string) string {
+	return fmt.Sprintf("Accepted proposal %s as ticket %s: %s\n", id, ticket, title)
 }
 
 // split separates a body's headline (first non-empty line) from the rest.

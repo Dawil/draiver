@@ -98,6 +98,11 @@ type SpecMeta struct {
 	Project  string `yaml:"project"`
 	Team     string `yaml:"team"`
 	Assignee string `yaml:"assignee"`
+	// Proposal and Investigation are a ticket's provenance when it was created by
+	// `draiver new <ID> --from-proposal` (drv-073): the accepted proposal
+	// (`<cb-id>@<n>#<k>`) and the investigation that raised it (`<cb-id>@<n>`).
+	Proposal      string `yaml:"proposal,omitempty"`
+	Investigation string `yaml:"investigation,omitempty"`
 }
 
 // Attempt is one attempt's identity plus its derived control state and log. It

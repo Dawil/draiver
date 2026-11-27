@@ -45,6 +45,17 @@ export DRAIVER_CONFIG="$CONFIG"
 "$BIN" new    DUMMY-3 --title "$ENV_NAME: needs a human"  --repo "$PWD" --base main >/dev/null 2>&1 || true
 "$BIN" escalate DUMMY-3 "seeded question for $ENV_NAME?" >/dev/null 2>&1 || true
 
+# drvweb-034: two investigations (drv-071) of this worktree's codebase, so the board's
+# Tickets / Investigations chips have both kinds to filter: @1 Running, @2 with an open
+# escalation (Stuck). `escalate` wants the zero-padded attempt id, not `<cb>@2`.
+"$BIN" investigation new "$PWD" --title "$ENV_NAME: where do agents get stuck?" --actor human:review >/dev/null 2>&1 || true
+INV=$("$BIN" investigation new "$PWD" --title "$ENV_NAME: why do reviews bounce?" --actor human:review 2>/dev/null \
+  | sed -n 's/^created investigation \([^ ]*\).*/\1/p') || true
+if [ -n "$INV" ]; then
+  "$BIN" escalate "${INV%@*}" --attempt "$(printf %04d "${INV#*@}")" \
+    "seeded investigation question for $ENV_NAME: which proposal first?" >/dev/null 2>&1 || true
+fi
+
 # drvctl-059: a human→agent message on the Running DUMMY-1, so the reviewer sees the
 # compose form's "📬 Message the agent" box and the "📬 → agent" badge on the posted
 # entry. To exercise the CLI notice against this data root, pretend to be the live

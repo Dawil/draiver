@@ -182,7 +182,9 @@ func d72WhenAcceptFirst(w *World, sr *StepRun) error {
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(out, "--from-proposal "+d72First) {
+	// drv-073: a bare accept settles without a ticket, and says that `new
+	// --from-proposal` (on an open proposal) is the one-step accept-and-create.
+	if !strings.Contains(out, "accepted without a ticket") || !strings.Contains(out, "--from-proposal") {
 		return fmt.Errorf("accept does not point at drv-073's `new --from-proposal`:\n%s", out)
 	}
 	d72Transcript(sr, d, "accept")

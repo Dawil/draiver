@@ -90,8 +90,13 @@ type Event struct {
 	// exactly as before.
 	FailedRung  string   `yaml:"failed_rung,omitempty"`
 	FailedTests []string `yaml:"failed_tests,omitempty"`
-	Prev        string   `yaml:"prev"`
-	Hash        string   `yaml:"hash"`
+	// NewTicket names the ticket a `proposal-accept` created (drv-073, `draiver new
+	// <ID> --from-proposal`): the human-supplied ID the accepted proposal became.
+	// omitempty, following the Outcome/Rung/WokenChild precedent, so every other
+	// event hashes and serialises exactly as before.
+	NewTicket string `yaml:"new_ticket,omitempty"`
+	Prev      string `yaml:"prev"`
+	Hash      string `yaml:"hash"`
 
 	Body string `yaml:"-"`
 }
@@ -120,6 +125,7 @@ type hashable struct {
 	To          string   `yaml:"to,omitempty"`
 	FailedRung  string   `yaml:"failed_rung,omitempty"`
 	FailedTests []string `yaml:"failed_tests,omitempty"`
+	NewTicket   string   `yaml:"new_ticket,omitempty"`
 	Prev        string   `yaml:"prev"`
 }
 
@@ -148,6 +154,7 @@ func (e Event) ComputeHash() string {
 		To:          e.To,
 		FailedRung:  e.FailedRung,
 		FailedTests: e.FailedTests,
+		NewTicket:   e.NewTicket,
 		Prev:        e.Prev,
 	}
 	front, err := yaml.Marshal(h)

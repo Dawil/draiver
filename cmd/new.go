@@ -43,7 +43,16 @@ A ticket must have a title, from exactly one source:
   draiver new X --spec f.md              import f.md; its frontmatter must carry a title:
 
 Creation fails if no source supplies a non-empty title, or if both --title and
-the imported frontmatter do (ambiguous). A rejected new writes nothing.`,
+the imported frontmatter do (ambiguous). A rejected new writes nothing.
+
+  draiver new X --from-proposal <cb-id>@<n>#<k> [--title "T"]
+
+creates X from an investigation's open proposal (drv-073): the spec is seeded
+from it (title from its provisional title unless --title overrides, body from
+its body, and the proposal and investigation recorded in the frontmatter), the
+repo is the investigation's codebase, and the proposal is accepted as ticket X
+in the same step. X is an ID you supply, e.g. one you just made in your forge;
+draiver calls no forge. A settled or null proposal is refused.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		id := args[0]
@@ -71,6 +80,9 @@ the imported frontmatter do (ambiguous). A rejected new writes nothing.`,
 		// investigation new` (drv-071); `new` can't mint one.
 		if ticketType == project.TypeInvestigation {
 			return fmt.Errorf("--type %s is not a ticket type: run `draiver investigation new <codebase-id|path>`", ticketType)
+		}
+		if strings.TrimSpace(newFromProposal) != "" {
+			return runNewFromProposal(cmd, root, id, ticketType)
 		}
 		// Build (and validate the title of) the spec, and validate --repo, before
 		// any side effect: a rejected `new` must leave no orphan ticket dir behind.
@@ -356,5 +368,6 @@ func init() {
 	newCmd.Flags().StringVar(&newModel, "model", "", "model for the first attempt (e.g. opus-4.8)")
 	newCmd.Flags().StringVar(&newRepo, "repo", "", "required: local path to the git working tree this ticket's attempts target (the supervisor cuts each session's worktree from it)")
 	newCmd.Flags().StringVar(&newBase, "base", "", "branch this attempt lands back into via `ctl merge`/`ctl sync` (default: the repo's current branch)")
+	newCmd.Flags().StringVar(&newFromProposal, "from-proposal", "", "create the ticket from an open proposal (<codebase-id>@<n>#<k>, as `draiver proposal ls` prints it) and accept it; the repo is the investigation's codebase")
 	rootCmd.AddCommand(newCmd)
 }

@@ -212,7 +212,9 @@ func (s *Server) handleArchive(w http.ResponseWriter, r *http.Request) {
 	// Re-render the whole board region: the archived card is gone (board() skips it)
 	// and the column counts reflect the removal in one htmx swap. Keep the favicon in
 	// sync like handleBoardPartial — archiving a Stuck card can change the variant.
-	vm, err := s.board()
+	// Render with the operator's CURRENT filter chips — read off HX-Current-URL, since
+	// the archive POST carries no filter of its own.
+	vm, err := s.board(filterFromCurrentURL(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -374,7 +376,7 @@ func (s *Server) handleRestartContext(w http.ResponseWriter, r *http.Request) {
 	// way the board reflects the resolved state. The attempt-page origin keeps the
 	// attempt-live + restart-result banner fragments below.
 	if r.URL.Query().Get("surface") == "card" {
-		bvm, err := s.board()
+		bvm, err := s.board(filterFromCurrentURL(r))
 		if err != nil {
 			s.fail(w, err)
 			return

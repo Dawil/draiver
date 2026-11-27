@@ -579,8 +579,9 @@ func (s *Server) handleMarkDone(w http.ResponseWriter, r *http.Request) {
 	// re-rendered board reads it afresh (drvweb-030).
 	s.invalidateGit(id, att)
 	// Re-render the whole board region so the card relocates Review → Done in one swap,
-	// and keep the favicon in sync like handleArchive.
-	vm, err := s.board()
+	// and keep the favicon in sync like handleArchive. Render with the operator's CURRENT
+	// filter chips (HX-Current-URL), since the done POST carries no filter of its own.
+	vm, err := s.board(filterFromCurrentURL(r))
 	if err != nil {
 		s.fail(w, err)
 		return

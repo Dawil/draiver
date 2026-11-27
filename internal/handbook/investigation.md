@@ -97,7 +97,9 @@ draiver propose "<provisional title>" --body proposal.md   # or --body - for std
 
 The body is free text: what to change, why (cite the tickets, escalations,
 transcripts or metrics behind it), and the targeted eval(s) you expect to flip from
-failing to passing. There are no categories or types. Each proposal gets an ID,
+failing to passing. There are no categories or types. If a human accepts it
+with `draiver new <ID> --from-proposal`, the title and body seed the new ticket's
+spec verbatim, so write the body as the spec you would want to be handed. Each proposal gets an ID,
 `<codebase-id>@<n>#<k>`, printed by `propose` and by `draiver proposal ls`.
 
 If you found nothing worth changing, say so: `draiver propose --none --body …`

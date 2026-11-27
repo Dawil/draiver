@@ -201,6 +201,30 @@ body {
 .session-error { background: var(--dot-error); box-shadow: 0 0 0 2px color-mix(in srgb, var(--dot-error) 60%, transparent); }
 .badge { font-size: 11px; color: var(--alert); border: 1px solid var(--alert); border-radius: 999px; padding: 0 7px; }
 
+/* Investigation kind marker (drvweb-034): an investigation shares the columns with
+   tickets, so mark it, accent-tinted. */
+.investigation-badge {
+  font-size: 11px; color: var(--accent); border: 1px solid var(--accent);
+  border-radius: 999px; padding: 0 7px; letter-spacing: .04em;
+}
+/* Kind chips (drvweb-034): Tickets / Investigations toggles above the columns. Each
+   carries a check box glyph so on/off reads as shape, not colour alone. */
+.kind-chips { display: flex; gap: 6px; padding: 10px 24px 0; align-items: center; }
+.kind-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--muted); text-decoration: none;
+  padding: 4px 10px; border: 1px dashed var(--line); border-radius: 999px;
+}
+a.kind-chip[href]:hover { border-color: var(--accent); color: var(--ink); }
+.kind-chip-on { color: var(--ink); border-style: solid; border-color: var(--accent); background: var(--accent-bg); }
+.kind-chip-on .count { background: var(--panel); }
+.kind-chip-locked { cursor: default; }
+.kind-chip-box {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 12px; height: 12px; font-size: 10px; line-height: 1;
+  border: 1px solid currentColor; border-radius: 3px;
+}
+
 /* Flow-metrics strip (drvweb-027, review #11): four at-a-glance tiles floated to the
    top-RIGHT of the page, on the "Draiver" header's level. They stay in the polled board
    region (before .columns in document order, so they refresh on the 3s poll and the
