@@ -68,6 +68,12 @@ func (r Root) ControllerPath() string { return filepath.Join(r.Dir, "controller.
 // and safe to delete. `recall` writes it best-effort; `recall-stats` folds it.
 func (r Root) RecallMetricsPath() string { return filepath.Join(r.Dir, "recall-metrics.jsonl") }
 
+// CodebasesPath is the codebase registry (drv-069): every codebase's stored ID and
+// local repo path. A file, not a directory, because ListTickets reads every
+// subdirectory of the root as a ticket. Unlike the runtime files above it is
+// durable: it holds the only copy of an ID that was set by `codebase rename`.
+func (r Root) CodebasesPath() string { return filepath.Join(r.Dir, "codebases.json") }
+
 // --- ticket-level paths (shared across attempts) ---
 
 // TicketDir is the folder for a ticket id.

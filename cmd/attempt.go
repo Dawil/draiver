@@ -89,6 +89,7 @@ var attemptNewCmd = &cobra.Command{
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "started %s attempt %s\n", id, m.ID)
+		registerCodebase(cmd, root, m.Repo)
 		return nil
 	},
 }
