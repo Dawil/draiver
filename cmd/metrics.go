@@ -267,11 +267,15 @@ type codebaseAggregate struct {
 	// metrics_version: they are listed, but left out of every aggregate.
 	ExcludedStale int                 `json:"excluded_stale"`
 	Inventions    []metrics.Invention `json:"inventions"`
+	// TouchRate (drv-070) is over every row, stale and missing included: touches are
+	// folded from the log, not the stored metrics.
+	TouchRate metrics.TouchRate `json:"touch_rate"`
 }
 
 func aggregateOf(cb metrics.Codebase, rows []metrics.Row) codebaseAggregate {
 	current, stale := metrics.CurrentRows(rows)
-	a := codebaseAggregate{ExcludedStale: stale, Groups: metrics.Aggregate(current), Inventions: metrics.Inventions(current)}
+	a := codebaseAggregate{ExcludedStale: stale, Groups: metrics.Aggregate(current), Inventions: metrics.Inventions(current),
+		TouchRate: metrics.TouchRateOf(rows)}
 	if a.Groups == nil {
 		a.Groups = []metrics.Group{}
 	}
@@ -519,6 +523,16 @@ func renderAttempt(w io.Writer, r metrics.Row) {
 		kv("normalized_work", fmt.Sprint(u.NormalizedWork))
 	}
 
+	if t := r.Touches; t != nil {
+		section("touches (from the log)")
+		kv("touches", touchesLine(t))
+		landed := "no"
+		if r.LandedAt != nil {
+			landed = r.LandedAt.Format(time.RFC3339)
+		}
+		kv("landed", landed)
+	}
+
 	m := r.Metrics
 	if m == nil {
 		tw.Flush()
@@ -637,9 +651,11 @@ func renderCodebase(w io.Writer, rep codebaseReport, sortBy *metrics.Numeric) {
 			if c.c.Attempts == 0 {
 				fmt.Fprintln(w, "  no attempts")
 			}
+			renderTouchRate(w, c.c.Aggregate.TouchRate)
 			renderGroups(w, c.c.Aggregate.Groups)
 		}
 	} else {
+		renderTouchRate(w, rep.Aggregate.TouchRate)
 		renderGroups(w, rep.Aggregate.Groups)
 	}
 
@@ -667,7 +683,7 @@ func renderCodebase(w io.Writer, rep codebaseReport, sortBy *metrics.Numeric) {
 	}
 	fmt.Fprintf(w, "\n%s:\n", title)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "  ATTEMPT\tSOURCE\tMODEL\tOUTCOME\t%s\tTRANSCRIPT\n", strings.ToUpper(strings.Join(cols, "\t")))
+	fmt.Fprintf(tw, "  ATTEMPT\tSOURCE\tMODEL\tOUTCOME\tTOUCHES\t%s\tTRANSCRIPT\n", strings.ToUpper(strings.Join(cols, "\t")))
 	for _, r := range rep.Rows {
 		outcome := "-"
 		if r.Metrics != nil {
@@ -682,10 +698,31 @@ func renderCodebase(w io.Writer, rep codebaseReport, sortBy *metrics.Numeric) {
 		if model == "" {
 			model = "unknown"
 		}
-		fmt.Fprintf(tw, "  %s@%s\t%s%s\t%s\t%s\t%s\t%s\n", r.Ticket, r.Attempt, r.Source, partialNote(r), model, outcome,
-			strings.Join(vals, "\t"), r.TranscriptCmd)
+		fmt.Fprintf(tw, "  %s@%s\t%s%s\t%s\t%s\t%s\t%s\t%s\n", r.Ticket, r.Attempt, r.Source, partialNote(r), model, outcome,
+			touchesCell(r.Touches), strings.Join(vals, "\t"), r.TranscriptCmd)
 	}
 	tw.Flush()
+}
+
+// renderTouchRate prints the touch-rate line (drv-070) with its sample size.
+func renderTouchRate(w io.Writer, t metrics.TouchRate) {
+	rate := "n/a (nothing landed)"
+	if t.Rate != nil {
+		rate = fmt.Sprintf("%.2f", *t.Rate)
+	}
+	fmt.Fprintf(w, "touch rate %s: %d touch(es) (%d escalation(s) resolved, %d changes requested) over %d landed; %d attempt(s) in the numerator\n",
+		rate, t.Touches, t.EscalationsResolved, t.ChangesRequested, t.Landed, t.Attempts)
+}
+
+func touchesLine(t *metrics.Touches) string {
+	return fmt.Sprintf("%d  (escalations resolved %d, changes requested %d)", t.Total, t.EscalationsResolved, t.ChangesRequested)
+}
+
+func touchesCell(t *metrics.Touches) string {
+	if t == nil {
+		return "-"
+	}
+	return fmt.Sprintf("%d (%d+%d)", t.Total, t.EscalationsResolved, t.ChangesRequested)
 }
 
 // renderGroups prints the per-model aggregate tables.
