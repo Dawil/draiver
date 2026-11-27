@@ -23,7 +23,7 @@ var (
 )
 
 var logCmd = &cobra.Command{
-	Use:   "log TICKET MESSAGE",
+	Use:   "log TICKET[@ATTEMPT]|CODEBASE-ID[@N] MESSAGE",
 	Short: "Append a typed event (gotcha, decision, note, ...) to a ticket",
 	Long: "log is the generic recorder. Use --type to name the event kind — e.g.\n" +
 		"gotcha for something that bit you, decision for a choice and its alternatives,\n" +

@@ -46,6 +46,10 @@ Registration is automatic, idempotent and deterministic:
 - `draiver new` and `draiver attempt new` register their `--repo` if it is new,
   and print `registered codebase cb-… for …`.
 - `draiver codebase add <path> [--id cb-…]` registers a path explicitly.
+- The web UI's codebase pages (`/codebases`, `/codebases/<id>`) register the
+  same paths as `codebase ls` when they load. The attempt page only reads the
+  registry: an attempt whose path isn't registered yet links to the list page
+  instead of a show page.
 
 ## Storage
 
@@ -69,6 +73,25 @@ draiver codebase rename <id|path> <new-id>
 
 `--json` prints `[{"id", "path", "attempts"}]` for `ls` and one object for
 `show`. `attempts` counts the attempt directories that record the path.
+
+## Web UI
+
+drvweb-032 gives codebases two pages, reached from the board's **Codebases** link:
+
+- **`/codebases`** has one row per registered codebase: its ID, path, number of
+  attempts, number landed in Done, and the date of its latest attempt. The counts
+  leave out investigations, as `metrics --codebase` does, so they can differ from
+  `codebase ls`.
+- **`/codebases/<id>`** hosts the **repo-settings panel**: remote, branch, test
+  rung, review env, overlay, and the global `overlay_dir`. A blank field leaves the
+  stored value alone and a changed one is written; the panel flashes Saved. The
+  form posts to `/codebases/<id>/repo-settings`. The page also lists the codebase's
+  attempts, newest first, linking to each attempt page, and has empty slots for
+  touch rate (drv-070) and investigations (drvweb-033).
+
+The attempt page no longer hosts the editor. Its Provenance tab shows the repo
+settings read-only and links to the codebase page, and the attempt header links to
+the codebase too.
 
 ## Investigations
 
@@ -108,8 +131,27 @@ draiver investigation new <codebase-id|path> [--title "question"] [--spec framin
   `ticket@attempt` maps an all-digit attempt to its padded id, so `cb-app@1` and
   `cb-app@0001` are the same investigation.
 - Nothing starts an investigation automatically. It is run headless by `ctl
-  start <codebase-id>@<n>` like any attempt (the control plane resolving these is
-  drvctl-063), and the human talks to it with `draiver fork`.
+  start <codebase-id>@<n>` like any attempt, and the human talks to it with
+  `draiver fork`.
+
+### Targeting one
+
+Every verb that takes a `<ticket>[@attempt]` target also takes
+`<codebase-id>[@n]` (drvctl-063): `ctl enable/disable/start/stop/restart/status/logs`,
+`fork`, `brief`, `recall`, `log`, `escalate`, `park`, `messages` and `resolve`.
+
+- The forms can't be confused: only codebase IDs start with `cb-`.
+- A bare codebase ID names its latest investigation, as a bare ticket names its
+  latest attempt. `--attempt` or `$DRAIVER_ATTEMPT` overrides that in both cases,
+  which is how an investigation session's own `draiver log <codebase-id> …` lands
+  on its own log.
+- A target that names nothing is refused with a message that names both forms. A
+  registered codebase with no investigations yet gets the `investigation new`
+  command, and `<codebase-id>@<n>` for a missing `n` lists the investigations that
+  exist. `x@`, `@1` and `a@b@c` are refused as malformed.
+- `ctl start --new-attempt` and `ctl restart --new-attempt` are refused on an
+  investigation, as `attempt new` is: a new investigation needs the framing and
+  snapshot that only `investigation new` records.
 
 ### The creation event
 

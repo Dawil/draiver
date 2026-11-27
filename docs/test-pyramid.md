@@ -584,7 +584,8 @@ refusal:
 ### Web UI (`internal/web`)
 
 - **Settings.** The per-codebase `overlay` and the global `overlay_dir` are both
-  edited from the existing repo-settings panel on the attempt page — `overlay` as a
+  edited from the repo-settings panel on the codebase page (`/codebases/<id>`,
+  drvweb-032; it used to sit on the attempt page) — `overlay` as a
   twin of `review_env` through `SetRepoSettings`; `overlay_dir`, being global,
   through a separate `SetOverlayDir` gateway. Both round-trip through `config.json`
   without clobbering other keys.

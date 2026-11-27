@@ -112,43 +112,37 @@ func fromTo(old, new string) string {
 	return "`" + old + "` → `" + new + "`"
 }
 
-// handleRepoSettings sets a repo's per-repo defaults from the detail page's
-// repo-settings panel (POST /ticket/{id}/{attempt}/repo-settings) — drv-011's write
-// half. Unlike handleProvenance (which edits ONE attempt's attempt.md), this edits
-// the global config.json keyed by the attempt's repo, so the change applies to every
-// attempt on that repo — the broader blast radius the panel copy makes explicit. It
-// writes through the in-process gateway (s.gw.SetRepoSettings), the same merging
-// atomic writer the `draiver config repo` verb calls; the web layer never pokes
-// config.json directly, the same invariant that keeps attempt.md behind SetProvenance.
+// handleRepoSettings sets a repo's per-repo defaults from the codebase show page's
+// repo-settings panel (POST /codebases/{id}/repo-settings) — drv-011's write half,
+// moved off the attempt page by drvweb-032 because the settings belong to the repo,
+// not the attempt. It edits the global config.json keyed by the codebase's path, so
+// the change applies to every attempt on that repo. It writes through the in-process
+// gateway (s.gw.SetRepoSettings), the same merging atomic writer the `draiver config
+// repo` verb calls; the web layer never pokes config.json directly.
 //
 // The panel prefills the stored values, so a blank input means "leave unchanged": a
 // blank field is sent as an empty value but only applied when it differs from the
 // stored one, so a no-op blur never clears a set key. A submit that changes nothing
 // (every field posting its prefill back, or an all-blank submit on a repo with
 // nothing stored) writes nothing and re-renders the panel without the Saved flash —
-// not an error. A missing repo (no key to write under) is a 400. On a change it
-// re-renders the panel in place (htmx outerHTML swap) with a flash.
+// not an error. An unknown codebase is a 404. On a change it re-renders the panel in
+// place (htmx outerHTML swap) with a flash.
 func (s *Server) handleRepoSettings(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
 		http.Error(w, "draiver: cross-origin request refused", http.StatusForbidden)
 		return
 	}
-	id := r.PathValue("id")
-	att := r.PathValue("attempt")
-	if !s.root.AttemptExists(id, att) {
-		http.NotFound(w, r)
-		return
-	}
-	a, err := project.LoadAttempt(s.root, id, att)
+	cb, ok, err := s.lookupCodebase(r.PathValue("id"))
 	if err != nil {
 		s.fail(w, err)
 		return
 	}
-	if a.Repo == "" {
-		http.Error(w, "draiver: this attempt records no repo, so there is nothing to key per-repo settings on", http.StatusBadRequest)
+	if !ok {
+		http.NotFound(w, r)
 		return
 	}
-	// Prefill-aware diffing: the form always posts all three fields (prefilled from the
+	repoPath := cb.Path
+	// Prefill-aware diffing: the form always posts every field (prefilled from the
 	// stored entry). To honour "blank = leave unchanged" while still allowing a
 	// deliberate clear, apply a field only when its submitted value differs from what is
 	// stored — so an untouched field (posting its prefill back) is a no-op, and clearing
@@ -157,7 +151,7 @@ func (s *Server) handleRepoSettings(w http.ResponseWriter, r *http.Request) {
 	stored := config.RepoSettings{}
 	storedOverlayDir := ""
 	if cfg, cerr := config.Load(""); cerr == nil {
-		stored = cfg.Repos[a.Repo]
+		stored = cfg.Repos[repoPath]
 		storedOverlayDir = cfg.OverlayDir
 	}
 	remote := strings.TrimSpace(r.FormValue("remote"))
@@ -183,7 +177,7 @@ func (s *Server) handleRepoSettings(w http.ResponseWriter, r *http.Request) {
 	if overlayLoc != stored.Overlay {
 		upd.Overlay = &overlayLoc
 	}
-	changed, err := s.gw.SetRepoSettings(a.Repo, upd)
+	changed, err := s.gw.SetRepoSettings(repoPath, upd)
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -202,15 +196,10 @@ func (s *Server) handleRepoSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		changed = changed || dirChanged
 	}
-	// Re-read the attempt so the swapped-in panel reflects the persisted values; Saved
-	// confirms the write only when something actually changed (a pure no-op submit
-	// still re-renders, just without the flash).
-	a, err = project.LoadAttempt(s.root, id, att)
-	if err != nil {
-		s.fail(w, err)
-		return
-	}
-	vm := s.repoSettingsPanel(a)
+	// Re-read so the swapped-in panel reflects the persisted values; Saved confirms the
+	// write only when something actually changed (a pure no-op submit still
+	// re-renders, just without the flash).
+	vm := s.repoSettingsPanel(repoPath, codebaseSettingsAction(cb.ID))
 	vm.Saved = changed
 	s.render(w, "repo-settings-panel", vm)
 }
