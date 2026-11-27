@@ -182,7 +182,8 @@ draiver propose --none --body <file|->                     # "no intervention re
 draiver propose "<title>" --body … --supersedes <proposal> # revise an unsettled proposal
 draiver proposal withdraw <proposal> [--reason …]          # retract an unsettled proposal
 draiver proposal ls [<codebase-id>[@<n>]] [--json]         # one investigation, a codebase, or all
-draiver proposal accept <proposal>                         # a human
+draiver new <ID> --from-proposal <proposal> [--title …]   # a human: accept + create the ticket
+draiver proposal accept <proposal>                         # a human: accept without a ticket
 draiver proposal reject <proposal> [--reason …]            # a human
 ```
 
@@ -200,10 +201,13 @@ draiver proposal reject <proposal> [--reason …]            # a human
   recommended`, whose body says why. It is settled like any other, so a finished
   investigation that found nothing can be told apart from one that hasn't
   finished. Accepting it agrees nothing needs doing.
-- **Accept is a state.** `proposal accept` settles a proposal; nothing else is
-  needed for the Done rule. For a non-null proposal it is completed by `draiver
-  new <ID> --from-proposal <proposal>` (drv-073), which creates the real ticket
-  and gives it its ID. `accept` prints that next step.
+- **Accept is a state.** Accepting settles a proposal; nothing else is needed for
+  the Done rule. There are two ways to accept, and a proposal is accepted once:
+  - `draiver new <ID> --from-proposal <proposal>` (drv-073) accepts an open,
+    non-null proposal **and** creates its ticket, in one step (see below).
+  - `proposal accept` accepts without a ticket: for a null proposal, or one you
+    agree with but won't track as a ticket. Once accepted this way it can't
+    become a ticket later; `accept` says so.
 - **Settling is human.** `accept` and `reject` refuse an `agent:*` actor, so an
   investigation can't settle its own recommendations. A proposal can be settled,
   withdrawn or superseded once: a settled one refuses another verdict, a
@@ -211,13 +215,37 @@ draiver proposal reject <proposal> [--reason …]            # a human
 - **Reasons.** A rejection's `--reason` (and a withdrawal's) is recorded in the
   event body and shown by `proposal ls`.
 
+#### From proposal to ticket
+
+```
+draiver new <ID> --from-proposal <codebase-id>@<n>#<k> [--title "…"] [--base …] [--tool …] [--model …]
+```
+
+`<ID>` is supplied by the human, typically one just made in their own forge.
+draiver never invents or creates forge IDs and calls no forge. In one step it:
+
+1. creates the ticket and its first attempt. The spec's title is the provisional
+   title unless `--title` overrides it, and its body is the proposal's body. The
+   repo is the investigation's codebase (its registered path), so `--repo` and
+   `--spec` are refused.
+2. records provenance in the spec frontmatter: `proposal: <codebase-id>@<n>#<k>`
+   and `investigation: <codebase-id>@<n>`. That lets the codebase page follow the
+   chain from investigation to intervention to before/after results.
+3. writes one `proposal-accept` event on the investigation's log, with `new_ticket:
+   <ID>`. `proposal ls` shows `accepted → <ID>` (`"ticket"` in `--json`).
+
+It is refused, writing nothing, for a proposal that is already settled (accepted,
+with or without a ticket, or rejected), withdrawn, superseded or null, and for an
+`agent:*` actor. If the acceptance can't be written, the new ticket is removed
+again, so accepting and creating can't drift apart.
+
 The events, all on the investigation's hash-chained log (so `draiver audit`
 verifies them like any other):
 
 | event | written by | carries |
 |---|---|---|
 | `proposal` | `propose` | first line: the provisional title; then the body. `outcome: none` for a null proposal; `supersedes: [k]` when it revises one |
-| `proposal-accept` | `proposal accept` | `refs: [k]` |
+| `proposal-accept` | `proposal accept`, `new --from-proposal` | `refs: [k]`; `new_ticket: <ID>` when `new --from-proposal` wrote it |
 | `proposal-reject` | `proposal reject` | `refs: [k]`; the reason beneath the headline |
 | `proposal-withdraw` | `proposal withdraw` | `refs: [k]`, `supersedes: [k]`; the optional reason |
 

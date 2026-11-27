@@ -121,9 +121,9 @@ var proposalCmd = &cobra.Command{
 	Use:   "proposal",
 	Short: "List and settle an investigation's proposals",
 	Long: "An investigation's proposals stay inside draiver, under provisional titles,\n" +
-		"until a human settles each one. Accepting is the settled state; for a\n" +
-		"non-null proposal it is completed by `draiver new <ID> --from-proposal\n" +
-		"<proposal>` (drv-073), which gives the ticket its real ID. An investigation\n" +
+		"until a human settles each one. Accepting is the settled state. `draiver new\n" +
+		"<ID> --from-proposal <proposal>` (drv-073) accepts an open non-null proposal\n" +
+		"and creates its ticket under the ID you supply, in one step. An investigation\n" +
 		"is Done when it has at least one proposal and every proposal is settled.\n" +
 		"A proposal is addressed <codebase-id>@<n>#<k>, as `proposal ls` prints it.",
 }
@@ -139,9 +139,10 @@ var proposalAcceptCmd = &cobra.Command{
 	Use:   "accept <proposal>",
 	Short: "Accept a proposal (a human verb): it is settled",
 	Long: "accept settles a proposal as accepted, writing a `proposal-accept` event on\n" +
-		"the investigation's log. Accepting is a state of its own: for a non-null\n" +
-		"proposal, `draiver new <ID> --from-proposal <proposal>` (drv-073) then\n" +
-		"creates the ticket. Accepting a null proposal agrees nothing needs doing.",
+		"the investigation's log, without creating a ticket. To accept a non-null\n" +
+		"proposal and create its ticket in one step, use `draiver new <ID>\n" +
+		"--from-proposal <proposal>` (drv-073) instead: once settled, a proposal\n" +
+		"can't become a ticket. Accepting a null proposal agrees nothing needs doing.",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return settleProposal(cmd, args[0], proposal.TypeAccept, "Accepted", "")
@@ -204,7 +205,7 @@ func settleProposal(cmd *cobra.Command, raw, typ, verb, reason string) error {
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "%s proposal %s (#%d): %s\n", strings.ToLower(verb), id, written.Seq, p.Title)
 	if typ == proposal.TypeAccept && !p.Null {
-		fmt.Fprintf(cmd.OutOrStdout(), "  next: `draiver new <ID> --from-proposal %s` creates its ticket (drv-073)\n", id)
+		fmt.Fprintf(cmd.OutOrStdout(), "  note: accepted without a ticket. To accept a proposal and create its ticket in one step, run `draiver new <ID> --from-proposal <proposal>` on an open proposal instead (drv-073)\n")
 	}
 	if a, err := project.LoadAttempt(root, ref.Ticket, ref.Attempt); err == nil && a.State == project.Done {
 		fmt.Fprintf(cmd.OutOrStdout(), "investigation %s is Done: every proposal is settled\n", proposal.Investigation(ref.Ticket, ref.Attempt))
@@ -220,6 +221,7 @@ type lsRow struct {
 	Null          bool   `json:"null"`
 	Status        string `json:"status"`
 	SettledBy     string `json:"settled_by,omitempty"`
+	Ticket        string `json:"ticket,omitempty"`
 	Reason        string `json:"reason,omitempty"`
 	Supersedes    []int  `json:"supersedes,omitempty"`
 }
@@ -251,7 +253,7 @@ func runProposalLs(cmd *cobra.Command, args []string) error {
 		}
 		for _, p := range ps {
 			id := proposal.ID(t[0], t[1], p.Seq)
-			rows = append(rows, lsRow{ID: id, Investigation: inv, Title: p.Title, Null: p.Null, Status: string(p.Status), SettledBy: p.SettledBy, Reason: p.Reason, Supersedes: p.Supersedes})
+			rows = append(rows, lsRow{ID: id, Investigation: inv, Title: p.Title, Null: p.Null, Status: string(p.Status), SettledBy: p.SettledBy, Ticket: p.Ticket, Reason: p.Reason, Supersedes: p.Supersedes})
 			if proposalLsJSON {
 				continue
 			}
@@ -259,7 +261,11 @@ func runProposalLs(cmd *cobra.Command, args []string) error {
 			if p.Null {
 				title += " (null)"
 			}
-			fmt.Fprintf(tw, "  %s\t%s\t%s\n", id, p.Status, title)
+			status := string(p.Status)
+			if p.Ticket != "" {
+				status += " → " + p.Ticket
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%s\n", id, status, title)
 			if p.Reason != "" {
 				fmt.Fprintf(tw, "  \t\treason: %s\n", oneLine(p.Reason))
 			}
