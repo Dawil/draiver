@@ -46,8 +46,7 @@ drill from a number to what the agent actually did.
 `origin` URL, or the canonical toplevel when there is no `origin`). An attempt matches on
 its recorded `repo_id`; a legacy attempt without one matches on its `repo` path's
 toplevel, or on the `repo_id` inferred from that path — so two local clones of the same
-remote are one codebase. This is about a *repository*; it is unrelated to `type: codebase`
-ledger tickets, which are never selected.
+remote are one codebase. This is about a *repository*. Investigations (drv-071) are never selected.
 
 ### Storage
 

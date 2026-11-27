@@ -8,16 +8,14 @@ import (
 	"github.com/Dawil/draiver/internal/ticketlog"
 )
 
-// TestLogAcceptsTicketAttemptForm is the write side of the codebase-ledger epic
-// (drv-038): `log` now resolves the `ticket@attempt` address form (symmetric with
-// `recall`), so an agent can record findings into its own scoped attempt on a
-// ledger ticket — `draiver log LEDGER@0002 …` — rather than being pinned to the
-// ticket's latest attempt.
+// TestLogAcceptsTicketAttemptForm (drv-038): `log` resolves the `ticket@attempt`
+// address form (symmetric with `recall`), so a write can target a named attempt —
+// `draiver log LEDGER@0002 …` — rather than being pinned to the latest attempt.
 func TestLogAcceptsTicketAttemptForm(t *testing.T) {
 	dir := t.TempDir()
-	// A codebase ledger with its defining attempt 0001.
-	if _, code := run(t, "--data", dir, "--actor", "human:test", "new", "LEDGER", "--title", "Codebase", "--repo", dir, "--type", "codebase"); code != 0 {
-		t.Fatalf("new ledger exited %d", code)
+	// A ticket with its first attempt 0001.
+	if _, code := run(t, "--data", dir, "--actor", "human:test", "new", "LEDGER", "--title", "Codebase", "--repo", dir); code != 0 {
+		t.Fatalf("new exited %d", code)
 	}
 	// A second, scoped perspective attempt 0002.
 	if _, code := run(t, "--data", dir, "--actor", "agent:x", "attempt", "new", "LEDGER", "--repo", dir); code != 0 {

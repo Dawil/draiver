@@ -1,5 +1,14 @@
 # Draiver is a Belief Store Wired Between Two Reconcilers
 
+> **Superseded (drv-075).** The codebase-scoped belief store this document argues
+> for — the `type: codebase` ledger and its brief/recall retrieval — is retired.
+> Codebase knowledge now belongs in the repo, reached through investigations and
+> their proposals: see [`codebases.md`](./codebases.md), in particular
+> [Investigations](./codebases.md#investigations) and
+> [Retired codebase ledgers](./codebases.md#retired-codebase-ledgers).
+> Per-ticket continuity (a ticket's log, supersede, brief and recall) is unchanged.
+> The rest of this document is kept as the record of the reasoning.
+
 > Draiver began as a tool for coding agents on tickets. One recent change — letting
 > a log **supersede** earlier facts — quietly turned the ticket log into something
 > more general: a **belief store**, a thing that answers *"what should I act on as

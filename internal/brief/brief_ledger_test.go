@@ -36,46 +36,30 @@ func seedForLedger(t *testing.T, root store.Root, id, title, ticketType, repo st
 	}
 }
 
-// TestBuildSurfacesCodebaseLedger (drv-038 AC1): a code ticket's brief surfaces
-// the codebase ledger bound to its repo as a pointer + recall instruction, and
-// only that ledger.
-func TestBuildSurfacesCodebaseLedger(t *testing.T) {
+// TestBuildNoCodebaseBeliefRetrieval (drv-075): the codebase-scoped belief
+// pointer is gone. A ticket whose repo also carries a (retired) `type: codebase`
+// ledger gets no ledger section and none of the ledger's facts, while its own
+// per-ticket continuity — its live facts, supersede — is unchanged.
+func TestBuildNoCodebaseBeliefRetrieval(t *testing.T) {
 	root := store.Root{Dir: t.TempDir()}
+	seedForLedger(t, root, "LED-1", "App ledger", "codebase", "/repo/app")
+	if _, err := ticketlog.Append(root, "LED-1", "0001", event.Event{Type: "gotcha", Actor: "a", Body: "LEDGERFACT never surfaces in another ticket"}); err != nil {
+		t.Fatal(err)
+	}
 	seedForLedger(t, root, "PROJ-1", "Wire auth", "", "/repo/app")
-	seedForLedger(t, root, "APP-CB", "App Codebase", "codebase", "/repo/app")
-	seedForLedger(t, root, "OTHER-CB", "Other Codebase", "codebase", "/repo/elsewhere")
+	old, _ := ticketlog.Append(root, "PROJ-1", "0001", event.Event{Type: "decision", Actor: "a", Body: "Chose cookies"})
+	ticketlog.Append(root, "PROJ-1", "0001", event.Event{Type: "decision", Actor: "a", Body: "Chose tokens instead", Supersedes: []int{old.Seq}})
 
 	out, err := Build(root, "PROJ-1", "0001")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{
-		"## Codebase ledger for this repo",
-		"`APP-CB` — App Codebase",
-		"draiver recall <ledger>",
-		"Externalise codebase-level findings", // points at the handbook write rule
-	} {
-		if !strings.Contains(out, want) {
-			t.Errorf("brief missing %q\n---\n%s", want, out)
+	for _, bad := range []string{"Codebase ledger", "LED-1", "LEDGERFACT", "Chose cookies"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("brief contains %q:\n%s", bad, out)
 		}
 	}
-	// Only the repo-matched ledger — not a ledger bound to a different repo.
-	if strings.Contains(out, "OTHER-CB") {
-		t.Errorf("brief surfaced a ledger bound to a different repo:\n%s", out)
-	}
-}
-
-// TestBuildNoLedgerSection (drv-038 AC3/AC4): a repo with no codebase ledger bound
-// gets no ledger section at all — cold-start is unchanged.
-func TestBuildNoLedgerSection(t *testing.T) {
-	root := store.Root{Dir: t.TempDir()}
-	seedForLedger(t, root, "PROJ-1", "Wire auth", "", "/repo/app")
-
-	out, err := Build(root, "PROJ-1", "0001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(out, "Codebase ledger") {
-		t.Errorf("brief rendered a ledger section for a repo with no ledger:\n%s", out)
+	if !strings.Contains(out, "Chose tokens instead") {
+		t.Errorf("brief lost the ticket's own live fact:\n%s", out)
 	}
 }

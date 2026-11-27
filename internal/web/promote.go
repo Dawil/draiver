@@ -131,9 +131,7 @@ func promoChip(env string, ps project.PromotionStatus, head string, now time.Tim
 }
 
 // canMarkDone reports whether a Review card should show the green "mark done" tick that
-// ratifies the ticket straight into Done (drv-046) — true iff the attempt is in Review,
-// is not a codebase ledger (a ledger cannot be closed via `done`; restingState rewrites
-// its Done back to Pending, so the tick must never appear on one — mirroring canEnable),
+// ratifies the ticket straight into Done (drv-046) — true iff the attempt is in Review
 // and declares ≥1 promotion with EVERY declared promotion green-at-HEAD.
 //
 // It reuses the §1 board-chip projection (so the tick and the chips can never disagree:
@@ -141,7 +139,7 @@ func promoChip(env string, ps project.PromotionStatus, head string, now time.Tim
 // method, unlike the pure canEnable/canArchive. It gates both the rendered tick and
 // handleMarkDone's POST, re-deriving HEAD each call, so the button and the effect agree.
 func (s *Server) canMarkDone(a project.Attempt) bool {
-	if a.Type == project.TypeCodebase || a.State != project.Review {
+	if a.State != project.Review {
 		return false
 	}
 	chips := s.promoChips(a) // nil off-Review / no declared promotion; git HEAD re-read
@@ -548,7 +546,7 @@ func promotionStartedSystemEvent(env, head string) systemlog.SystemEvent {
 //
 // canMarkDone is the authoritative gate (gw.Done enforces no state precondition of its
 // own — repo.go just appends): it is re-checked here, re-deriving HEAD, so a POST for a
-// card showing no tick (any promotion non-green, or not in Review, or a ledger) is
+// card showing no tick (any promotion non-green, or not in Review) is
 // refused with a 400 and writes nothing. The same-origin guard matches the other writes.
 func (s *Server) handleMarkDone(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
@@ -568,7 +566,7 @@ func (s *Server) handleMarkDone(w http.ResponseWriter, r *http.Request) {
 	}
 	// The gate the tick renders behind, re-checked server-side (it re-reads HEAD via
 	// promoChips) so the button and the effect can never disagree: a POST for a
-	// non-green / non-Review / ledger card writes nothing and is a bad request, not a 500.
+	// non-green / non-Review card writes nothing and is a bad request, not a 500.
 	if !s.canMarkDone(a) {
 		http.Error(w, "draiver: mark done is offered only on a Review attempt whose promotions are all green", http.StatusBadRequest)
 		return
@@ -581,9 +579,8 @@ func (s *Server) handleMarkDone(w http.ResponseWriter, r *http.Request) {
 	// re-rendered board reads it afresh (drvweb-030).
 	s.invalidateGit(id, att)
 	// Re-render the whole board region so the card relocates Review → Done in one swap,
-	// and keep the favicon in sync like handleArchive. Render in the operator's CURRENT
-	// view (HX-Current-URL), since the done POST carries no view of its own.
-	vm, err := s.board(viewFromCurrentURL(r))
+	// and keep the favicon in sync like handleArchive.
+	vm, err := s.board()
 	if err != nil {
 		s.fail(w, err)
 		return

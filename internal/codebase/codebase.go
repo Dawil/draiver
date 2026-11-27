@@ -11,7 +11,7 @@
 // root as a ticket. Per-repo *settings* stay in config.Repos.
 //
 // This is unrelated to the `type: codebase` belief-ledger ticket (drv-037), which
-// drv-075 retires.
+// drv-075 retired (see docs/codebases.md).
 package codebase
 
 import (

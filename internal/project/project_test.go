@@ -1,7 +1,9 @@
 package project
 
 import (
+	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/Dawil/draiver/internal/event"
@@ -153,8 +155,8 @@ func TestEnableDisableDoNotChangeState(t *testing.T) {
 }
 
 // TestNormalizeType is drv-037 decision #4: absent defaults to the ordinary
-// ticket type, the two known values pass through, and anything else is rejected
-// (reject-unknown, so a typo fails loudly instead of degrading to a plain ticket).
+// ticket type, known values pass through, and anything else is rejected. The
+// retired ledger type (drv-075) is refused with ErrLedgerRetired.
 func TestNormalizeType(t *testing.T) {
 	cases := []struct {
 		in      string
@@ -164,11 +166,10 @@ func TestNormalizeType(t *testing.T) {
 		{"", TypeTicket, false},
 		{"   ", TypeTicket, false},
 		{"ticket", TypeTicket, false},
-		{"codebase", TypeCodebase, false},
-		{"  codebase  ", TypeCodebase, false},
-		{"code", "", true},    // the spec's original name is not a known value
-		{"codbase", "", true}, // a typo
-		{"CODEBASE", "", true},
+		{"investigation", TypeInvestigation, false},
+		{"codebase", "", true}, // retired (drv-075)
+		{"code", "", true},
+		{"codbase", "", true},
 		{"ledger", "", true},
 	}
 	for _, c := range cases {
@@ -188,42 +189,18 @@ func TestNormalizeType(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestRestingState is drv-037's type-aware control fold: an ordinary ticket's
-// derived state is untouched, while a codebase ledger rests Parked (Pending) and
-// has no Done — its Running and Done both collapse to Pending, and Needs-me /
-// Review pass through so it still surfaces via the normal state machine.
-func TestRestingState(t *testing.T) {
-	cases := []struct {
-		name       string
-		state      State
-		ticketType string
-		want       State
-	}{
-		{"ticket running stays running", Running, TypeTicket, Running},
-		{"ticket done stays done", Done, TypeTicket, Done},
-		{"ticket needs-me stays needs-me", NeedsMe, TypeTicket, NeedsMe},
-		{"codebase running rests parked", Running, TypeCodebase, Pending},
-		{"codebase done is excluded, collapses to parked", Done, TypeCodebase, Pending},
-		{"codebase needs-me surfaces via the normal machine", NeedsMe, TypeCodebase, NeedsMe},
-		{"codebase review passes through", Review, TypeCodebase, Review},
+	if _, err := NormalizeType("codebase"); !errors.Is(err, ErrLedgerRetired) {
+		t.Errorf("NormalizeType(codebase) err = %v, want ErrLedgerRetired", err)
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := restingState(c.state, c.ticketType); got != c.want {
-				t.Errorf("restingState(%q, %q) = %q want %q", c.state, c.ticketType, got, c.want)
-			}
-		})
+	if !strings.Contains(ErrLedgerRetired.Error(), "draiver investigation new") {
+		t.Errorf("ErrLedgerRetired must point at investigations: %v", ErrLedgerRetired)
 	}
 }
 
-// TestLoadAttemptCodebaseLedger is the end-to-end drv-037 fold: a type: codebase
-// spec loads with Type codebase and rests Parked (Pending) even though its log is
-// bare (no done/escalation); it is not enabled; an open escalation still surfaces
-// Needs-me; and a stray `done` does not close it (no Done transition). An unknown
-// type is rejected at load.
-func TestLoadAttemptCodebaseLedger(t *testing.T) {
+// TestLoadAttemptRetiredLedgerLoadsAsTicket (drv-075): a spec still carrying the
+// retired `type: codebase` loads as an ordinary ticket — no special resting state —
+// so an archived ledger's log stays readable; IsRetiredLedgerSpec still finds it.
+func TestLoadAttemptRetiredLedgerLoadsAsTicket(t *testing.T) {
 	root := store.Root{Dir: t.TempDir()}
 	id := "LEDGER-1"
 	if err := root.EnsureAttemptDirs(id, "0001"); err != nil {
@@ -237,37 +214,18 @@ func TestLoadAttemptCodebaseLedger(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadAttempt: %v", err)
 	}
-	if a.Type != TypeCodebase {
-		t.Errorf("Type = %q want %q", a.Type, TypeCodebase)
+	if a.Type != TypeTicket || a.State != Running {
+		t.Errorf("retired ledger loaded as Type=%q State=%q, want ticket/Running", a.Type, a.State)
 	}
-	if a.State != Pending {
-		t.Errorf("resting state = %q want Pending (Parked)", a.State)
+	ok, err := IsRetiredLedgerSpec(root, id)
+	if err != nil || !ok {
+		t.Errorf("IsRetiredLedgerSpec = %v, %v; want true", ok, err)
 	}
-	if a.Enabled {
-		t.Errorf("a freshly-authored ledger must not be enabled")
-	}
-
-	// A stray done must not close a ledger — the Done transition is excluded.
-	ticketlog.Append(root, id, "0001", event.Event{Type: "done", Actor: "a", Body: "tried to close"})
-	a, err = LoadAttempt(root, id, "0001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.State == Done {
-		t.Errorf("a codebase ledger reached Done — the transition must be excluded")
-	}
-	if a.State != Pending {
-		t.Errorf("ledger after a stray done = %q want Pending (still Parked)", a.State)
-	}
-
-	// An open escalation still surfaces Needs-me via the normal state machine.
-	ticketlog.Append(root, id, "0001", event.Event{Type: "escalation", Actor: "a", Body: "which trunk?"})
-	a, err = LoadAttempt(root, id, "0001")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if a.State != NeedsMe {
-		t.Errorf("ledger with open escalation = %q want Needs me", a.State)
+	seedPlain := "PLAIN-9"
+	root.EnsureAttemptDirs(seedPlain, "0001")
+	os.WriteFile(root.SpecPath(seedPlain), []byte("---\nid: PLAIN-9\ntitle: P\n---\n"), 0o644)
+	if ok, _ := IsRetiredLedgerSpec(root, seedPlain); ok {
+		t.Errorf("IsRetiredLedgerSpec(plain ticket) = true")
 	}
 }
 

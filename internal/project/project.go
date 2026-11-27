@@ -4,6 +4,7 @@
 package project
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -32,49 +33,67 @@ const (
 
 // Ticket types (drv-037). The type carries identity — what a ticket *is* —
 // distinct from State, which carries what is happening to it. A TypeTicket is an
-// ordinary unit of work (the default, so every pre-drv-037 ticket is one); a
-// TypeCodebase is a belief *ledger* for a codebase, not a unit of work, so it
-// never actuates (no enable, no reconciler run), rests Parked, and never reaches
-// Done — see NormalizeType and restingState. See docs/belief-store.md.
+// ordinary unit of work (the default, so every ticket without a `type:` is one).
 //
 // TypeInvestigation (drv-071) marks an investigation: an attempt on a codebase
 // that turns its history into proposals rather than a spec into a diff. Its
 // container "ticket" is the codebase ID (`<cb-id>/attempts/<n>`), created only by
-// `draiver investigation new`. Unlike a ledger it is work, so it gets the ordinary
-// state machine; what differs is its system prompt (handbook.Select) and that the
-// codebase metrics aggregate leaves it out. See docs/codebases.md.
+// `draiver investigation new`. It is work, so it gets the ordinary state machine;
+// what differs is its system prompt (handbook.Select) and that the codebase
+// metrics aggregate leaves it out. See docs/codebases.md.
+//
+// The drv-037 `codebase` type (a belief ledger) is retired (drv-075): see
+// ErrLedgerRetired and LoadType.
 const (
 	TypeTicket        = "ticket"
-	TypeCodebase      = "codebase"
 	TypeInvestigation = "investigation"
 )
 
-// NormalizeType resolves a raw `type:` frontmatter value to a known ticket type.
-// An absent value defaults to TypeTicket, so every existing ticket (which carries
-// no `type:`) is an ordinary ticket and serialises identically. Any value that is
-// neither known type is rejected with an error (drv-037 decision #4: reject-unknown,
-// so a typo like `codbase` fails loudly at author/load time rather than silently
-// degrading a ledger to an ordinary ticket).
+// retiredLedgerType is the `type:` value of a drv-037 codebase ledger. It is no
+// longer a ticket type (drv-075): `draiver new` refuses it, LoadType reads an old
+// ledger as an ordinary ticket, and only IsRetiredLedgerSpec (for the migration
+// into investigations) looks for it.
+const retiredLedgerType = "codebase"
+
+// ErrLedgerRetired is NormalizeType's refusal of the retired `codebase` type.
+var ErrLedgerRetired = errors.New("ticket type \"codebase\" (the belief-store ledger) is retired: " +
+	"codebase knowledge belongs in the repo, reached through an investigation — run " +
+	"`draiver investigation new <codebase-id|path>` (and `draiver investigation migrate-ledgers` " +
+	"to turn existing ledgers into investigations). See docs/codebases.md")
+
+// NormalizeType resolves a raw `type:` value an author supplies to a known ticket
+// type. An absent value defaults to TypeTicket. The retired `codebase` value is
+// refused with ErrLedgerRetired, and any other unknown value with an error
+// (drv-037 decision #4: reject-unknown, so a typo fails loudly at author time).
 func NormalizeType(raw string) (string, error) {
 	switch strings.TrimSpace(raw) {
-	case "":
+	case "", TypeTicket:
 		return TypeTicket, nil
-	case TypeTicket:
-		return TypeTicket, nil
-	case TypeCodebase:
-		return TypeCodebase, nil
 	case TypeInvestigation:
 		return TypeInvestigation, nil
+	case retiredLedgerType:
+		return "", ErrLedgerRetired
 	default:
-		return "", fmt.Errorf("unknown ticket type %q: want %q or %q", raw, TypeTicket, TypeCodebase)
+		return "", fmt.Errorf("unknown ticket type %q: want %q", raw, TypeTicket)
 	}
+}
+
+// LoadType is NormalizeType for a spec already on disk. A retired codebase ledger
+// still loads, as an ordinary ticket, so its log stays readable and auditable
+// after the migration archives it (drv-075).
+func LoadType(raw string) (string, error) {
+	t, err := NormalizeType(raw)
+	if errors.Is(err, ErrLedgerRetired) {
+		return TypeTicket, nil
+	}
+	return t, err
 }
 
 // SpecMeta is the identity carried in a ticket's spec.md frontmatter.
 type SpecMeta struct {
 	ID       string `yaml:"id"`
 	Title    string `yaml:"title"`
-	Type     string `yaml:"type"` // ticket (default) | codebase | investigation — see NormalizeType (drv-037, drv-071)
+	Type     string `yaml:"type"` // ticket (default) | investigation — see NormalizeType (drv-037, drv-071)
 	Project  string `yaml:"project"`
 	Team     string `yaml:"team"`
 	Assignee string `yaml:"assignee"`
@@ -86,7 +105,7 @@ type Attempt struct {
 	Ticket   string
 	ID       string // attempt id
 	Title    string // from ticket spec
-	Type     string // ticket (default) | codebase — the ticket's identity (drv-037)
+	Type     string // ticket (default) | investigation — the ticket's identity (drv-037, drv-071)
 	Assignee string
 	Tool     string // from attempt.md
 	Model    string
@@ -218,38 +237,6 @@ func Derive(events []event.Event) (State, []event.Event) {
 		return Review, open
 	default:
 		return Running, open
-	}
-}
-
-// restingState folds a ticket's type into its event-derived control state (drv-037).
-// For an ordinary ticket it is the identity — the log-derived state stands. For a
-// codebase ledger it rewrites two cases of the normal state machine:
-//
-//   - Running (the default resting state) → Pending. A ledger has no setpoint and
-//     no actuation loop, so its resting state is Parked (Pending, the resting but
-//     non-finalised state): it must not look Running, so the reconciler — which
-//     admits precisely log-Running enabled attempts — never picks it up, and the
-//     Running/attention rollups (which tally only Done/Review/Running/Needs-me)
-//     never count it. This is the one place Pending is named in the *log* tier
-//     rather than as Control's read-time projection; it is safe precisely because
-//     a ledger is never desired, so there is no admission for a log-Pending to
-//     black-hole (contrast Control's note).
-//   - Done → Pending. A ledger never converges — belief accrues indefinitely — so
-//     the Done transition is excluded: a stray `done` collapses back to the Parked
-//     rest rather than closing the ledger. Its only terminal state is Archived
-//     (DeriveArchived, an orthogonal axis, is unaffected and still works).
-//
-// Needs-me (an open escalation) and Review pass through unchanged: a ledger still
-// surfaces to the human through the normal state machine.
-func restingState(state State, ticketType string) State {
-	if ticketType != TypeCodebase {
-		return state
-	}
-	switch state {
-	case Running, Done:
-		return Pending
-	default:
-		return state
 	}
 }
 
@@ -447,12 +434,11 @@ func LoadAttempt(root store.Root, ticket, id string) (Attempt, error) {
 	if title == "" {
 		title = ticket
 	}
-	ticketType, err := NormalizeType(spec.Type)
+	ticketType, err := LoadType(spec.Type)
 	if err != nil {
 		return Attempt{}, fmt.Errorf("ticket %s: %w", ticket, err)
 	}
 	state, open := Derive(events)
-	state = restingState(state, ticketType)
 	return Attempt{
 		Ticket: ticket, ID: id, Title: title, Type: ticketType, Assignee: spec.Assignee,
 		Tool: am.Tool, Model: am.Model, Repo: am.Repo, Base: am.Base,

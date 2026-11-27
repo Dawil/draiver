@@ -95,7 +95,7 @@ type New struct {
 
 	// Name, when non-empty, is used verbatim as the new attempt's id (so its
 	// address is <TICKET>@<Name>) instead of the next auto-number. It lets a
-	// ticket open a named perspective — e.g. a codebase ledger's per-contributor
+	// ticket open a named perspective — e.g. a per-contributor
 	// attempt repo-facts@drv-040 — whose provenance lives in its address (drv-040).
 	// It is validated (ValidateName) before any side effect and must not collide
 	// with an existing attempt. Empty → auto-number exactly as before.

@@ -476,9 +476,7 @@ func TestBoardPollNeverQuiesces(t *testing.T) {
 	h := s.Handler()
 
 	page := get(t, h, "/").Body.String()
-	// The poll URL now carries the active view (drv-039); the default board is the
-	// code view, so the idle board polls /board?view=code.
-	for _, want := range []string{`hx-get="/board?view=code"`, `hx-trigger="every 3s"`} {
+	for _, want := range []string{`hx-get="/board"`, `hx-trigger="every 3s"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("idle board must keep polling; missing %q", want)
 		}
@@ -681,9 +679,6 @@ func TestFaviconServedAndWired(t *testing.T) {
 // nothing pending, Review badge with only reviews, Stuck badge whenever anything
 // is blocked — even alongside reviews.
 func TestFaviconHrefPrecedence(t *testing.T) {
-	// FaviconHref reads the GLOBAL attention tally (StuckTotal/ReviewTotal, drv-039),
-	// not the view-filtered columns, so the tab icon stays correct even on the
-	// ledgers view where a code ticket's Stuck/Review signal is off the columns.
 	for _, c := range []struct {
 		name string
 		vm   boardVM
@@ -2468,13 +2463,11 @@ func TestGroupInt(t *testing.T) {
 	}
 }
 
-// TestBoardCodebaseLedgerView pins drv-039's web contract: a codebase ledger
-// renders with no play/enable control and a ledger marker; the default code view
-// hides a resting (Parked) ledger but still surfaces one with an open escalation
-// through the Stuck path; the ledgers view shows only ledgers; and the toggle
-// carries the fleet-wide ledger count + an attention dot. Code tickets are
-// untouched — the ordinary card keeps its enable button.
-func TestBoardCodebaseLedgerView(t *testing.T) {
+// TestBoardNoLedgerSpecialCase (drv-075): the ledger type is retired, so the board
+// has no Ledgers view, toggle or badge. A spec still carrying `type: codebase`
+// (not yet migrated) renders as an ordinary card — enable button and all — and a
+// migrated (archived) one is off the board like any archived attempt.
+func TestBoardNoLedgerSpecialCase(t *testing.T) {
 	root := store.Root{Dir: t.TempDir()}
 	mk := func(id, typeLine string, events ...event.Event) {
 		if err := root.EnsureAttemptDirs(id, "0001"); err != nil {
@@ -2493,59 +2486,26 @@ func TestBoardCodebaseLedgerView(t *testing.T) {
 			}
 		}
 	}
-	mk("ORD-1", "")                    // ordinary ticket → Running, enable button
-	mk("LED-REST", "type: codebase\n") // resting ledger → Parked (Pending)
-	mk("LED-ESC", "type: codebase\n",  // ledger with an open escalation → Needs-me
-		event.Event{Type: "escalation", Actor: "agent:x", Body: "which trunk is authoritative?"})
+	mk("ORD-1", "")
+	mk("LED-OLD", "type: codebase\n")
+	mk("LED-GONE", "type: codebase\n", event.Event{Type: "archive", Actor: "a", Body: "migrated"})
 
 	s, err := New(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := s.Handler()
-
-	has := func(where, body, sub string) {
-		t.Helper()
-		if !strings.Contains(body, sub) {
-			t.Errorf("%s: missing %q", where, sub)
+	for _, path := range []string{"/", "/?view=ledgers"} {
+		body := get(t, h, path).Body.String()
+		for _, want := range []string{`data-testid="enable-btn-ORD-1-0001"`, `data-testid="enable-btn-LED-OLD-0001"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q", path, want)
+			}
+		}
+		for _, bad := range []string{`board-view-ledgers`, `ledger-badge`, `count-ledgers`, `card-LED-GONE-0001`, `codebase ledger`} {
+			if strings.Contains(body, bad) {
+				t.Errorf("%s: unexpectedly contains %q", path, bad)
+			}
 		}
 	}
-	hasNot := func(where, body, sub string) {
-		t.Helper()
-		if strings.Contains(body, sub) {
-			t.Errorf("%s: unexpectedly contains %q", where, sub)
-		}
-	}
-
-	// --- code view (default): ledgers absent unless in an attention state ---
-	code := get(t, h, "/?view=code").Body.String()
-	has("code view", code, `data-testid="attempt-link-ORD-1-0001"`)
-	has("code view", code, `data-testid="enable-btn-ORD-1-0001"`) // code ticket unchanged
-	hasNot("code view", code, `data-testid="card-LED-REST-0001"`) // resting ledger hidden
-	has("code view", code, `data-testid="card-LED-ESC-0001"`)     // escalation surfaces
-	has("code view", code, `data-testid="ledger-badge-LED-ESC-0001"`)
-	hasNot("code view", code, `data-testid="enable-btn-LED-ESC-0001"`) // never enablable
-	has("code view", code, `data-testid="count-ledgers">2<`)           // both ledgers tallied
-	has("code view", code, `data-testid="ledgers-attention"`)          // one needs attention
-	has("code view", code, `data-testid="board-view-code"`)
-
-	// --- ledgers view: only ledgers, both shown, code ticket absent ---
-	led := get(t, h, "/?view=ledgers").Body.String()
-	has("ledgers view", led, `data-testid="card-LED-REST-0001"`)
-	has("ledgers view", led, `data-testid="card-LED-ESC-0001"`)
-	hasNot("ledgers view", led, `data-testid="card-ORD-1-0001"`)
-	hasNot("ledgers view", led, `data-testid="enable-btn-LED-REST-0001"`)
-	has("ledgers view", led, "parked — codebase ledger") // Parked rest, not a gate reason
-	has("ledgers view", led, `data-testid="ledger-badge-LED-REST-0001"`)
-
-	// The poll URL is baked with the active view so a 3s refresh stays put.
-	page := get(t, h, "/?view=ledgers").Body.String()
-	has("ledgers page", page, `hx-get="/board?view=ledgers"`)
-
-	// An unknown view degrades to the code view rather than erroring.
-	bad := get(t, h, "/?view=bogus")
-	if bad.Code != 200 {
-		t.Fatalf("GET /?view=bogus = %d, want 200", bad.Code)
-	}
-	has("bogus view", bad.Body.String(), `data-testid="attempt-link-ORD-1-0001"`)
 }

@@ -3,8 +3,6 @@ package web
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"github.com/Dawil/draiver/internal/project"
 )
@@ -18,22 +16,8 @@ type boardVM struct {
 	Review  []project.Attempt
 	Done    []project.Attempt
 
-	// View is the board filter in force (drv-039): "code" (the default — code
-	// tickets, plus any codebase ledger in an attention state) or "ledgers" (only
-	// codebase ledgers). It drives the toggle's active state and the poll URL baked
-	// into board_page.html's <main hx-get>, so a 3s refresh stays in the same view.
-	View string
-	// LedgerCount is every non-archived codebase ledger (regardless of the current
-	// view), and LedgerAttention how many of them are in an attention state — both
-	// shown on the Ledgers toggle so the operator sees ledgers exist (and need them)
-	// without first switching into that view.
-	LedgerCount     int
-	LedgerAttention int
-	// StuckTotal and ReviewTotal are the GLOBAL attention tally across both views —
-	// every non-archived attempt of either type, not just the view-filtered columns.
-	// The favicon reads these (not len(NeedsMe)/len(Review)) so switching to the
-	// ledgers view can never drop a code ticket's Stuck/Review signal from the tab
-	// icon (drv-039).
+	// StuckTotal and ReviewTotal are the attention tally across every non-archived
+	// attempt; the favicon reads these.
 	StuckTotal  int
 	ReviewTotal int
 
@@ -47,40 +31,6 @@ type boardVM struct {
 	// (via the same post-step) the oldest-first ordering within each favourite
 	// partition. A per-viewer view preference like Favourited, not board state.
 	SortByAge bool
-}
-
-// boardView is the board's type filter (drv-039). It is parsed from the `?view=`
-// query and stored on boardVM as a plain string for the templates.
-type boardView string
-
-const (
-	viewCode    boardView = "code"    // the default: code tickets + attention-state ledgers
-	viewLedgers boardView = "ledgers" // only codebase ledgers
-)
-
-// parseView resolves the raw `?view=` query value to a known board view, defaulting
-// to the code-ticket view for an absent or unrecognised value — so a hand-typed or
-// stale URL degrades to the ordinary board rather than erroring.
-func parseView(raw string) boardView {
-	if boardView(strings.TrimSpace(raw)) == viewLedgers {
-		return viewLedgers
-	}
-	return viewCode
-}
-
-// viewFromCurrentURL recovers the board view from htmx's HX-Current-URL header —
-// the page the operator is actually looking at — for a POST that carries no view of
-// its own (the archive form). Absent or unparseable, it falls back to the code view.
-func viewFromCurrentURL(r *http.Request) boardView {
-	cur := r.Header.Get("HX-Current-URL")
-	if cur == "" {
-		return viewCode
-	}
-	u, err := url.Parse(cur)
-	if err != nil {
-		return viewCode
-	}
-	return parseView(u.Query().Get("view"))
 }
 
 // Favicon variants. The <head> is never re-rendered by htmx, so the board
@@ -129,10 +79,7 @@ func emitFaviconTrigger(w http.ResponseWriter, vm boardVM) {
 // The favicon is a nicety, so a board-scan error degrades to plain rather than
 // failing the whole detail page.
 func (s *Server) faviconHref() string {
-	// The favicon tracks GLOBAL attention (StuckTotal/ReviewTotal), which board()
-	// tallies over every attempt regardless of view, so the view passed here is
-	// immaterial — use the default code view.
-	vm, err := s.board(viewCode)
+	vm, err := s.board()
 	if err != nil {
 		return faviconPlain
 	}
@@ -152,14 +99,13 @@ type indexVM struct {
 }
 
 // isAttention reports whether a board state is one the human is asked to act on —
-// an open escalation (Stuck) or a review claim (Review). A codebase ledger
-// surfaces into the code-ticket view only in one of these states (drv-039), and
-// the favicon badges on the same two.
+// an open escalation (Stuck) or a review claim (Review); the favicon badges on
+// these two.
 func isAttention(st project.State) bool {
 	return st == project.NeedsMe || st == project.Review
 }
 
-func (s *Server) board(view boardView) (boardVM, error) {
+func (s *Server) board() (boardVM, error) {
 	attempts, err := project.LoadAll(s.root)
 	if err != nil {
 		return boardVM{}, err
@@ -182,10 +128,8 @@ func (s *Server) board(view boardView) (boardVM, error) {
 	// folded under the same config default the capability panel resolves against.
 	escalated := project.DeriveEscalated(attempts, edges, s.supDefault)
 	var vm boardVM
-	vm.View = string(view)
 	// Flow metrics (drvweb-027) are a pure projection over the attempts just loaded —
-	// no new disk read — and are computed over code tickets regardless of the current
-	// view, so switching to the ledgers view never blanks the flow numbers. The clock
+	// no new disk read. The clock
 	// is threaded in via s.now so the math stays unit-testable (see metrics.go).
 	vm.Metrics = computeMetrics(attempts, s.now())
 	for _, a := range attempts {
@@ -198,36 +142,13 @@ func (s *Server) board(view boardView) (boardVM, error) {
 		a.Live = s.attemptLive(a)
 		a.EscalatedTo = escalated[project.Ref{Ticket: a.Ticket, Attempt: a.ID}]
 		bs := a.BoardState()
-		isLedger := a.Type == project.TypeCodebase
 
-		// Global tallies, computed over EVERY non-archived attempt before the view
-		// filter drops any — so the favicon (StuckTotal/ReviewTotal) and the Ledgers
-		// toggle (LedgerCount/LedgerAttention) read the whole fleet, not the subset
-		// the current view happens to render (drv-039).
 		if isAttention(bs) {
 			if bs == project.NeedsMe {
 				vm.StuckTotal++
 			} else {
 				vm.ReviewTotal++
 			}
-		}
-		if isLedger {
-			vm.LedgerCount++
-			if isAttention(bs) {
-				vm.LedgerAttention++
-			}
-		}
-
-		// View filter (drv-039). Ledgers view: codebase ledgers only. Code view: code
-		// tickets always, plus a ledger only once it hits an attention state — so a
-		// resting Parked ledger stays off the code board but an open-escalation one
-		// still surfaces through the normal Stuck path.
-		if view == viewLedgers {
-			if !isLedger {
-				continue
-			}
-		} else if isLedger && !isAttention(bs) {
-			continue
 		}
 
 		switch bs {
@@ -249,16 +170,10 @@ func (s *Server) board(view boardView) (boardVM, error) {
 			// Pending. A moved-up child is Running-in-log, so WaitingReason would read
 			// "waiting to start"; the escalated reason is the truthful one.
 			//
-			// A codebase ledger is a third case (drv-039): it is log-Pending by its
-			// resting state (drv-037 restingState), not waiting on any gate, so the
-			// "waiting on X" peek would be a lie — label it as the Parked rest instead.
-			//
-			// An interrupt hold (drvctl-060) is a fourth: the human interrupted the
+			// An interrupt hold (drvctl-060) is a third: the human interrupted the
 			// session and the supervisor is holding it until they act, so say so rather
 			// than imply a gate will open on its own.
 			switch {
-			case isLedger:
-				a.WaitingReason = "parked — codebase ledger"
 			case a.Interrupted():
 				a.WaitingReason = project.InterruptedReason
 			case a.EscalatedTo != "":
@@ -279,7 +194,7 @@ func (s *Server) board(view boardView) (boardVM, error) {
 }
 
 func (s *Server) handleBoardPage(w http.ResponseWriter, r *http.Request) {
-	vm, err := s.board(parseView(r.URL.Query().Get("view")))
+	vm, err := s.board()
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -290,7 +205,7 @@ func (s *Server) handleBoardPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleBoardPartial(w http.ResponseWriter, r *http.Request) {
-	vm, err := s.board(parseView(r.URL.Query().Get("view")))
+	vm, err := s.board()
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -327,7 +242,7 @@ func (s *Server) handleCacheRollup(w http.ResponseWriter, r *http.Request) {
 // board state — a channel of its own, independent of the log poll (which
 // self-cancels on a Done attempt and does not exist on the attempts index).
 func (s *Server) handleFaviconState(w http.ResponseWriter, r *http.Request) {
-	vm, err := s.board(viewCode)
+	vm, err := s.board()
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -351,9 +266,7 @@ func (s *Server) handleFaviconState(w http.ResponseWriter, r *http.Request) {
 //
 // Unlike archive/enable/done it writes no durable event and needs no attempt load
 // beyond an existence check — the toggle is purely a cookie edit — but it keeps the
-// same same-origin guard and NotFound-on-unknown behaviour as the other writes, and
-// honours the operator's current ?view= (HX-Current-URL) so a star on the ledgers
-// view re-renders the ledgers view, mirroring handleArchive.
+// same same-origin guard and NotFound-on-unknown behaviour as the other writes.
 func (s *Server) handleStar(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
 		http.Error(w, "draiver: cross-origin request refused", http.StatusForbidden)
@@ -378,7 +291,7 @@ func (s *Server) handleStar(w http.ResponseWriter, r *http.Request) {
 	// moves to (or leaves) the top of its column in the same swap. Keep the favicon in
 	// sync like the other board-region writers, even though a star changes no attention
 	// state — it is cheap and keeps every board-region handler uniform.
-	vm, err := s.board(viewFromCurrentURL(r))
+	vm, err := s.board()
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -397,9 +310,8 @@ func (s *Server) handleStar(w http.ResponseWriter, r *http.Request) {
 // and the tile flips to its pressed state in one htmx swap, before the next 3s poll.
 //
 // Board-scoped (not per-card): there is no {id}/{attempt}. It keeps handleStar's
-// same-origin guard and honours the operator's current ?view= (HX-Current-URL) so a
-// toggle on the ledgers view re-renders the ledgers view, and keeps the favicon
-// trigger uniform even though a sort changes no attention state.
+// same-origin guard, and keeps the favicon trigger uniform even though a sort
+// changes no attention state.
 func (s *Server) handleSort(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
 		http.Error(w, "draiver: cross-origin request refused", http.StatusForbidden)
@@ -408,7 +320,7 @@ func (s *Server) handleSort(w http.ResponseWriter, r *http.Request) {
 	// Flip the current preference and persist it in the viewer's cookie.
 	on := !parseSort(r)
 	writeSortCookie(w, on)
-	vm, err := s.board(viewFromCurrentURL(r))
+	vm, err := s.board()
 	if err != nil {
 		s.fail(w, err)
 		return
