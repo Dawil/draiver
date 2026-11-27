@@ -222,7 +222,7 @@ func (s *Server) handleArchive(w http.ResponseWriter, r *http.Request) {
 	// Render in the operator's CURRENT view (drv-039) — read off HX-Current-URL, since
 	// the archive POST carries no view of its own — so archiving a ledger from the
 	// ledgers view does not flip the board back to code tickets under the operator.
-	vm, err := s.board(viewFromCurrentURL(r))
+	vm, err := s.board(filterFromCurrentURL(r))
 	if err != nil {
 		s.fail(w, err)
 		return
@@ -384,7 +384,7 @@ func (s *Server) handleRestartContext(w http.ResponseWriter, r *http.Request) {
 	// way the board reflects the resolved state. The attempt-page origin keeps the
 	// attempt-live + restart-result banner fragments below.
 	if r.URL.Query().Get("surface") == "card" {
-		bvm, err := s.board(viewFromCurrentURL(r))
+		bvm, err := s.board(filterFromCurrentURL(r))
 		if err != nil {
 			s.fail(w, err)
 			return
